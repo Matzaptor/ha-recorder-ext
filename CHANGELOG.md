@@ -11,6 +11,17 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [2.5.3] — 2026-12-14
+
+### Changed
+
+- Maintenance release with CI changes only: Dependabot for GitHub Actions, a weekly test run
+  against the latest upstream releases, and updated actions (`actions/checkout` 7,
+  `actions/setup-python` 7, `hassfest`). The integration code is the same as in 2.5.2: no
+  schema change and no migration.
+
+---
+
 ## [2.5.2] — 2026-11-03
 
 ### Fixed
