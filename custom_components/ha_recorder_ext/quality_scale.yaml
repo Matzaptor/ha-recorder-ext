@@ -1,39 +1,109 @@
+# State of each rule of the Home Assistant integration quality scale:
+# https://developers.home-assistant.io/docs/core/integration-quality-scale/
+# This is a self assessment: custom integrations are not graded by Home Assistant.
 rules:
   # Bronze
-  action-exceptions: exempt       # no actions defined yet
-  config-flow: done
+  action-setup:
+    status: todo
+    comment: The actions are registered in async_setup_entry, not in async_setup.
+  appropriate-polling:
+    status: exempt
+    comment: Nothing is polled; state changes are pushed by the event bus.
+  brands: done
+  common-modules:
+    status: todo
+    comment: The coordinator is in __init__.py and there is no entity.py.
   config-flow-test-coverage: done
+  config-flow: done
   dependency-transparency: done
+  docs-actions: done
+  docs-conditions:
+    status: exempt
+    comment: No conditions are provided.
+  docs-high-level-description: done
   docs-installation-instructions: done
   docs-removal-instructions: done
-  entity-unavailable: exempt       # no entities; background logging component
-  has-tests: done
-  log-when-unavailable: exempt     # no entities
+  docs-triggers:
+    status: exempt
+    comment: No triggers are provided.
+  entity-event-setup: done
+  entity-unique-id: done
+  has-entity-name: done
   runtime-data: done
-  test-before-setup: done          # initialize() raises ConfigEntryNotReady on failure
-  unique-config-entry-per-device-or-service: done
+  test-before-configure: done
+  test-before-setup: done
+  unique-config-entry: done
 
   # Silver
+  action-exceptions:
+    status: done
+    comment: Invalid calls raise; a failure of the background import is only logged.
   config-entry-unloading: done
-  diagnostics: done
-  docs-high-level-description: done
+  docs-configuration-parameters: done
+  docs-installation-parameters: done
+  entity-unavailable:
+    status: exempt
+    comment: The entities report the integration's own state, which is always known.
   integration-owner: done
-  parallel-updates: exempt         # no entities or platforms
-  reconfiguration-flow: done
-  repair-issues: done              # recording_failing: raised after repeated failed flushes
-  stale-devices: exempt            # no devices
+  log-when-unavailable:
+    status: todo
+    comment: Every failed flush logs an error, not only the first one.
+  parallel-updates: done
+  reauthentication-flow:
+    status: todo
+    comment: MySQL and PostgreSQL use credentials and there is no reauthentication step.
+  test-coverage:
+    status: todo
+    comment: The rule asks for more than 95% in every module; CI enforces 85% overall.
 
   # Gold
-  devices: exempt                  # background service; no devices
-  discovery: exempt                # not a discoverable device integration
-  discovery-update-info: exempt    # no discovery
-  docs-configuration-parameters: done
+  devices: done
+  diagnostics: done
+  discovery-update-info:
+    status: exempt
+    comment: Nothing is discovered.
+  discovery:
+    status: exempt
+    comment: Nothing is discovered.
+  docs-data-update: done
+  docs-examples: done
   docs-known-limitations: done
-  entity-category: done            # Recording problem sensor is a diagnostic entity
-  entity-device-class: done        # Recording problem sensor uses the problem device class
-  entity-disabled-by-default: exempt  # no entities
-  entity-translations: exempt      # no entities
-  exception-translations: done
-  icon-translations: exempt        # no entities
-  strict-typing: done              # mypy strict enforced in pyproject.toml
-  test-coverage: done
+  docs-supported-devices:
+    status: exempt
+    comment: No devices are supported; it records other integrations' entities.
+  docs-supported-functions: done
+  docs-troubleshooting: todo
+  docs-use-cases: todo
+  dynamic-devices:
+    status: exempt
+    comment: There is one fixed service device.
+  entity-category:
+    status: todo
+    comment: Only Recording problem is marked as diagnostic.
+  entity-device-class:
+    status: todo
+    comment: Recording and Import in progress could use the running device class.
+  entity-disabled-by-default:
+    status: done
+    comment: All three entities are useful enough to be enabled.
+  entity-translations:
+    status: todo
+    comment: Entity names are set in code.
+  exception-translations:
+    status: todo
+    comment: The errors raised by the actions are not translatable.
+  icon-translations:
+    status: todo
+    comment: Icons are set in code.
+  reconfiguration-flow: done
+  repair-issues: done
+  stale-devices:
+    status: exempt
+    comment: There is one fixed service device.
+
+  # Platinum
+  async-dependency: done
+  inject-websession:
+    status: exempt
+    comment: No HTTP requests are made.
+  strict-typing: done

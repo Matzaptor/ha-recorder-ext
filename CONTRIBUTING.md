@@ -41,6 +41,12 @@ export TEST_MYSQL_URL=mysql://root:test@127.0.0.1:3306/rx_test
 export TEST_POSTGRESQL_URL=postgresql://postgres:test@127.0.0.1:5432/rx_test
 ```
 
+CI also fails if total coverage drops below 85 %. With both databases available:
+
+```bash
+pytest tests/ --cov=custom_components.ha_recorder_ext --cov-report=term-missing
+```
+
 ## Branches and commits
 
 - `main` is the only long-lived branch. It is always releasable and protected.

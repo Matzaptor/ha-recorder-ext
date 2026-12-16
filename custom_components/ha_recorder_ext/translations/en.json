@@ -64,6 +64,17 @@
           "exclude_domains": "Exclude domains",
           "exclude_entities": "Exclude entities",
           "exclude_attributes": "Exclude attributes"
+        },
+        "data_description": {
+          "db_path": "Path to the database file. Created automatically if it does not exist.",
+          "db_host": "Hostname or IP address of the database server.",
+          "db_port": "TCP port (default: 3306 for MySQL, 5432 for PostgreSQL).",
+          "db_name": "Name of the database / schema to use.",
+          "db_username": "Database user with CREATE TABLE and INSERT privileges.",
+          "db_password": "Password for the database user. Leave empty to keep the stored one.",
+          "exclude_domains": "Domains whose entities will not be logged.",
+          "exclude_entities": "Specific entity IDs that will not be logged.",
+          "exclude_attributes": "Attribute names that will never be logged for any entity."
         }
       }
     },
