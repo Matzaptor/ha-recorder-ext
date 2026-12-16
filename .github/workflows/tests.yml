@@ -54,3 +54,50 @@ jobs:
       - name: Install optional dependencies (best effort)
         run: pip install -r requirements-test-optional.txt || true
       - run: pytest tests/ -v
+
+  # The storage contract tests against real database servers
+  backends:
+    name: backends (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: mariadb:11
+            health: healthcheck.sh --connect --innodb_initialized
+          - image: mysql:8.4
+            health: mysqladmin ping -h 127.0.0.1 -uroot -ptest
+    services:
+      mysql:
+        image: ${{ matrix.image }}
+        # Throwaway credentials of a container that lives as long as the job
+        env:
+          MYSQL_ROOT_PASSWORD: test
+          MYSQL_DATABASE: rx_test
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "${{ matrix.health }}"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: rx_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      TEST_MYSQL_URL: mysql://root:test@127.0.0.1:3306/rx_test
+      TEST_POSTGRESQL_URL: postgresql://postgres:test@127.0.0.1:5432/rx_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-*.txt
+      - run: pip install -r requirements-test.txt -r requirements-test-optional.txt
+      - run: pytest tests/components/ha_recorder_ext/test_backend_contract.py -v

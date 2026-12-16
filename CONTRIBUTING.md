@@ -28,7 +28,18 @@ pytest tests/ -v
 ```
 
 All of them must pass. Add or update tests whenever you change behavior. No test needs a running
-Home Assistant instance or database server.
+Home Assistant instance.
+
+### Database servers
+
+The storage contract tests (`test_backend_contract.py`) run on SQLite by default. CI also runs
+them on MariaDB, MySQL and PostgreSQL. To do the same, point these variables at disposable
+databases on `127.0.0.1`: **their tables are dropped**.
+
+```bash
+export TEST_MYSQL_URL=mysql://root:test@127.0.0.1:3306/rx_test
+export TEST_POSTGRESQL_URL=postgresql://postgres:test@127.0.0.1:5432/rx_test
+```
 
 ## Branches and commits
 
