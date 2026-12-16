@@ -1,7 +1,7 @@
 # ha-recorder-ext
 
 [![Tests](https://github.com/Matzaptor/ha-recorder-ext/actions/workflows/tests.yml/badge.svg)](https://github.com/Matzaptor/ha-recorder-ext/actions/workflows/tests.yml)
-[![HACS validation](https://github.com/Matzaptor/ha-recorder-ext/actions/workflows/hacs-validate.yml/badge.svg)](https://github.com/Matzaptor/ha-recorder-ext/actions/workflows/hacs-validate.yml)
+[![Validate](https://github.com/Matzaptor/ha-recorder-ext/actions/workflows/validate.yml/badge.svg)](https://github.com/Matzaptor/ha-recorder-ext/actions/workflows/validate.yml)
 [![Latest release](https://img.shields.io/github/v/release/Matzaptor/ha-recorder-ext)](https://github.com/Matzaptor/ha-recorder-ext/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Matzaptor/ha-recorder-ext/total)](https://github.com/Matzaptor/ha-recorder-ext/releases)
 
@@ -338,7 +338,7 @@ Connection parameters are used only for the duration of the call and are not per
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for branch naming conventions, commit message format, development setup, and the pull request checklist.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for branch and commit conventions, development setup, and the pull request checklist.
 
 ## Security
 

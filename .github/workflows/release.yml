@@ -1,7 +1,7 @@
 name: Release
 
-# The ZIP is attached while the release is still a draft: a published release can
-# be immutable, and the download counter only counts attached files.
+# The ZIP is attached while the release is still a draft: a published release is
+# immutable, and the download counter only counts attached files.
 on:
   workflow_dispatch:
     inputs:
@@ -20,6 +20,7 @@ jobs:
     permissions:
       actions: read # to check that the commit passed CI
       contents: write # to publish the release
+      discussions: write # to announce it
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag }}
@@ -35,7 +36,7 @@ jobs:
           test "v$(jq -r .version custom_components/ha_recorder_ext/manifest.json)" = "$TAG"
       - name: Check that this commit passed CI
         run: |
-          for workflow in tests.yml hacs-validate.yml; do
+          for workflow in tests.yml validate.yml; do
             result=$(gh run list --workflow "$workflow" --commit "$GITHUB_SHA" --event push --json conclusion --jq '.[0].conclusion')
             echo "$workflow: ${result:-not run}"
             test "$result" = "success"
@@ -46,4 +47,4 @@ jobs:
       - name: Attach the archive and publish
         run: |
           gh release upload "$TAG" "$RUNNER_TEMP/ha_recorder_ext.zip" --clobber
-          gh release edit "$TAG" --draft=false --target "$GITHUB_SHA"
+          gh release edit "$TAG" --draft=false --target "$GITHUB_SHA" --discussion-category Announcements
