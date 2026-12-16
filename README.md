@@ -1,6 +1,9 @@
 # ha-recorder-ext
 
 [![Tests](https://github.com/Matzaptor/ha-recorder-ext/actions/workflows/tests.yml/badge.svg)](https://github.com/Matzaptor/ha-recorder-ext/actions/workflows/tests.yml)
+[![HACS validation](https://github.com/Matzaptor/ha-recorder-ext/actions/workflows/hacs-validate.yml/badge.svg)](https://github.com/Matzaptor/ha-recorder-ext/actions/workflows/hacs-validate.yml)
+[![Latest release](https://img.shields.io/github/v/release/Matzaptor/ha-recorder-ext)](https://github.com/Matzaptor/ha-recorder-ext/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Matzaptor/ha-recorder-ext/total)](https://github.com/Matzaptor/ha-recorder-ext/releases)
 
 A Home Assistant custom integration that logs entity state and attribute observations into a structured database optimized for Machine Learning datasets, feature engineering, and historical analysis.
 
@@ -11,6 +14,8 @@ Home Assistant's built-in recorder stores raw events. This integration stores **
 ## Installation
 
 ### Via HACS (recommended)
+
+From Home Assistant 2026.11, HACS is built in and called **Marketplace**.
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Matzaptor&repository=ha-recorder-ext&category=integration)
 
@@ -23,7 +28,7 @@ Home Assistant's built-in recorder stores raw events. This integration stores **
 
 ### Manual
 
-1. Copy `custom_components/ha_recorder_ext/` into your Home Assistant `custom_components/` directory.
+1. Download `ha_recorder_ext.zip` from the [latest release](https://github.com/Matzaptor/ha-recorder-ext/releases/latest) and extract it into `custom_components/ha_recorder_ext/` in your Home Assistant configuration directory.
 2. Restart Home Assistant.
 3. Go to **Settings → Devices & Services → Add Integration** and search for **HA External Recorder**.
 
@@ -235,7 +240,7 @@ The integration exposes diagnostics data under **Settings → Devices & Services
 
 ```bash
 # Clone the repository
-git clone <repo-url>
+git clone https://github.com/Matzaptor/ha-recorder-ext.git
 cd ha-recorder-ext
 
 # Create a virtual environment (Python 3.13+)
@@ -337,6 +342,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for branch naming conventions, commit mes
 
 ## Security
 
-The integration runs entirely inside the Home Assistant process and stores data locally. No data is sent outside your local network. Do not commit database files, `.env` files, or HA tokens to version control.
+The integration runs entirely inside the Home Assistant process and stores data locally. No data is sent anywhere except to the database you configure. Do not commit database files, `.env` files, or HA tokens to version control. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 The `import_from_recorder` and `import_from_external_db` services require an administrator: they can read arbitrary database files and connect to arbitrary hosts, so Home Assistant rejects calls made by non-admin users. Automations and scripts are not affected.
