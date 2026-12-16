@@ -11,7 +11,9 @@ The host must be 127.0.0.1: the test harness blocks every other address.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
+import contextlib
 from datetime import UTC, datetime, timedelta
 import os
 from pathlib import Path
@@ -23,6 +25,7 @@ from homeassistant.core import HomeAssistant
 import pytest
 
 from custom_components.ha_recorder_ext import RecorderCoordinator, _StateSnapshot
+from custom_components.ha_recorder_ext.const import CONF_FLUSH_INTERVAL
 from custom_components.ha_recorder_ext.storage.base import (
     ObservationRecord,
     StorageBackend,
@@ -316,3 +319,59 @@ class TestBackendContract:
         assert ("sensor.third", "3") in stored
         assert coordinator.failed_snapshots_total == 1
         assert coordinator.consecutive_failed_flushes == 0
+
+    async def test_stop_during_a_flush_does_not_hang(
+        self, hass: HomeAssistant, database: Database
+    ) -> None:
+        backend = await database.open()
+        insert = backend.insert_observation
+        flushing = asyncio.Event()
+
+        async def _slow_insert(obs: ObservationRecord) -> None:
+            flushing.set()
+            await asyncio.sleep(0.05)
+            await insert(obs)
+
+        backend.insert_observation = _slow_insert  # type: ignore[method-assign]
+        coordinator = RecorderCoordinator(
+            hass, backend, {}, {CONF_FLUSH_INTERVAL: 0.01}
+        )
+        hass.states.async_set("sensor.first", "1")
+        await coordinator.start()
+        await flushing.wait()
+        hass.states.async_set("sensor.second", "2")  # queued during the flush
+
+        async with asyncio.timeout(10):
+            await coordinator.stop()
+
+        assert await _stored_states(database) == [
+            ("sensor.first", "1"),
+            ("sensor.second", "2"),
+        ]
+
+    async def test_cancelled_writer_leaves_the_backend_usable(
+        self, database: Database
+    ) -> None:
+        backend = await database.open()
+        pk = await backend.get_or_create_entity("sensor.busy", "sensor", _T0)
+
+        async def _write_until_cancelled() -> None:
+            while True:
+                await backend.insert_observation(_observation(pk, "1", _T0))
+
+        writer = asyncio.create_task(_write_until_cancelled())
+        await asyncio.sleep(0.2)
+        writer.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await writer
+
+        async with asyncio.timeout(10):
+            await backend.begin()
+            await backend.insert_observation(
+                _observation(pk, "after", _T0, field="other")
+            )
+            await backend.commit()
+
+        latest = await backend.get_latest_observation(pk, "other")
+        assert latest is not None
+        assert latest.value_str == "after"

@@ -11,6 +11,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Reloading or removing the integration while it was writing could hang forever.** The flush
+  loop was cancelled inside its transaction, which kept the database locked and left the final
+  flush waiting for it.
+- **A running import was not cancelled on unload or reload** and went on writing to a closed
+  database ([#93](https://github.com/Matzaptor/ha-recorder-ext/issues/93)).
 - **A database connection or pool stayed open when setup failed** on a migration or schema check,
   adding one at every retry ([#92](https://github.com/Matzaptor/ha-recorder-ext/issues/92)).
 - **Import actions ignored the UTC offset in `start_date` and `end_date`.** Offsets are now
