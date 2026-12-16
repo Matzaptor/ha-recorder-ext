@@ -295,6 +295,7 @@ Connection parameters are used only for the duration of the call and are not per
 
 ### Concurrency and network resilience
 
+- Reloading the integration (for example after changing its options), removing it or stopping Home Assistant cancels a running import. A warning is logged; run the action again to import what is missing.
 - Only one import (`import_from_recorder` or `import_from_external_db`) can run at a time. Calling either service while one is already in progress (see the *Import in progress* sensor) is rejected with a clear error instead of racing the running import.
 - Within a single day-sized chunk, an additional progress line is logged at INFO level every 25 entities processed, so a day with unusually heavy volume shows visible forward progress instead of appearing stalled between the once-per-day summary lines.
 - Log lines are prefixed with the name of the service actually running (`import_from_recorder` or `import_from_external_db`), so it's always clear which import produced a given line.

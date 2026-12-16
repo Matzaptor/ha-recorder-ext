@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Coroutine, Mapping
 import contextlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -94,6 +94,10 @@ _EXTERNAL_SERVER_REQUIRED_FIELDS = (
 
 _LOGGER = logging.getLogger(__name__)
 
+_IMPORT_CANCELLED = (
+    "%s cancelled before completion; run it again to import what is missing"
+)
+
 
 @dataclass
 class _StateSnapshot:
@@ -175,11 +179,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     exclude_attributes,
                 )
                 coordinator.async_set_importing(False, count)
+            except asyncio.CancelledError:
+                _LOGGER.warning(_IMPORT_CANCELLED, SERVICE_IMPORT_FROM_RECORDER)
+                coordinator.async_set_importing(False)
+                raise
             except Exception:
                 _LOGGER.exception("import_from_recorder task failed")
                 coordinator.async_set_importing(False)
 
-        hass.async_create_task(_run())
+        coordinator.async_start_import(entry, _run())
 
     async_register_admin_service(
         hass,
@@ -258,11 +266,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     coordinator.async_set_importing(False, count)
                 finally:
                     await reader.close()
+            except asyncio.CancelledError:
+                _LOGGER.warning(_IMPORT_CANCELLED, SERVICE_IMPORT_FROM_EXTERNAL_DB)
+                coordinator.async_set_importing(False)
+                raise
             except Exception:
                 _LOGGER.exception("import_from_external_db task failed")
                 coordinator.async_set_importing(False)
 
-        hass.async_create_task(_run())
+        coordinator.async_start_import(entry, _run())
 
     # Admin-only: this service takes an arbitrary file path or database
     # host/credentials from the caller, so it must not be callable by regular users.
@@ -312,6 +324,9 @@ class RecorderCoordinator:
 
         self._queue: asyncio.Queue[_StateSnapshot] = asyncio.Queue(maxsize=queue_max)
         self._flush_task: asyncio.Task[None] | None = None
+        # Held for a whole flush, so that stop() never interrupts one
+        self._flush_lock = asyncio.Lock()
+        self._import_task: asyncio.Task[None] | None = None
         self._unsub_states: Callable[[], None] | None = None
         self._unsub_stop: Callable[[], None] | None = None
         self._last_flush: datetime | None = None
@@ -378,6 +393,15 @@ class RecorderCoordinator:
         if count is not None:
             self._last_import_count = count
         self._async_notify_listeners()
+
+    @callback
+    def async_start_import(
+        self, entry: ConfigEntry, import_coro: Coroutine[Any, Any, None]
+    ) -> None:
+        """Run an import in the background; stop() cancels it."""
+        self._import_task = entry.async_create_background_task(
+            self._hass, import_coro, f"{DOMAIN} import"
+        )
 
     @property
     def queue_size(self) -> int:
@@ -500,10 +524,20 @@ class RecorderCoordinator:
         if self._unsub_stop is not None:
             self._unsub_stop()
             self._unsub_stop = None
-        if self._flush_task is not None:
-            self._flush_task.cancel()
+        # The import writes to the backend, so it has to end before close()
+        if self._import_task is not None:
+            self._import_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
-                await self._flush_task
+                await self._import_task
+            self._import_task = None
+        if self._flush_task is not None:
+            # Cancel between two flushes: a flush interrupted inside its
+            # transaction would never release the backend, and the final
+            # flush below would wait for it forever
+            async with self._flush_lock:
+                self._flush_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await self._flush_task
             self._flush_task = None
 
         await self._flush()
@@ -564,6 +598,10 @@ class RecorderCoordinator:
                 )
 
     async def _flush(self) -> None:
+        async with self._flush_lock:
+            await self._write_queued()
+
+    async def _write_queued(self) -> None:
         if self._queue.empty():
             return
 

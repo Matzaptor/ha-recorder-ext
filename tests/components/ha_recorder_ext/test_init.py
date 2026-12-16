@@ -592,6 +592,61 @@ class TestImportServices:
         assert args[4] == ["signal_strength"]  # exclude_attributes forwarded
 
 
+class TestUnloadDuringImport:
+    @pytest.mark.parametrize(
+        "service", [SERVICE_IMPORT_FROM_RECORDER, SERVICE_IMPORT_FROM_EXTERNAL_DB]
+    )
+    async def test_unload_cancels_the_import_before_closing_the_backend(
+        self, hass: HomeAssistant, patched_factory, mock_backend, service: str
+    ) -> None:
+        events: list[str] = []
+        started = asyncio.Event()
+
+        async def _run_forever(*args: object) -> int:
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                events.append("import cancelled")
+                raise
+            return 0
+
+        importer = MagicMock()
+        importer.run = _run_forever
+        reader = AsyncMock()
+        reader.close.side_effect = lambda: events.append("reader closed")
+        mock_backend.close.side_effect = lambda: events.append("backend closed")
+        data = {}
+        if service == SERVICE_IMPORT_FROM_EXTERNAL_DB:
+            data = {CONF_DB_TYPE: DB_TYPE_SQLITE, CONF_DB_PATH: "x.db"}
+
+        entry = _make_entry(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        coordinator = entry.runtime_data
+        package = "custom_components.ha_recorder_ext"
+        with (
+            patch(
+                f"{package}.external_recorder_reader.create_external_recorder_reader",
+                return_value=reader,
+            ),
+            patch(f"{package}.importer.RecorderImporter", return_value=importer),
+            patch(
+                f"{package}.importer.ExternalRecorderImporter", return_value=importer
+            ),
+        ):
+            await hass.services.async_call(DOMAIN, service, data, blocking=True)
+            async with asyncio.timeout(5):
+                await started.wait()
+            assert await hass.config_entries.async_unload(entry.entry_id)
+
+        expected = ["import cancelled", "backend closed"]
+        if service == SERVICE_IMPORT_FROM_EXTERNAL_DB:
+            expected.insert(1, "reader closed")
+        assert events == expected
+        assert not coordinator.is_importing
+
+
 class TestImportDates:
     """How the import actions read start_date and end_date."""
 
