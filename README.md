@@ -256,6 +256,8 @@ If you have months or years of history in the built-in HA Recorder, you can back
 | `exclude_entities` | list of entity IDs | none | Skip these entities, applied after `entity_ids` resolves to a list |
 | `exclude_attributes` | list of attribute names | none | Skip these attributes for every imported entity, merged with the attributes excluded in the integration's own configuration |
 
+`start_date` and `end_date` accept a date or a datetime. An explicit offset (`2026-01-01T00:00:00+02:00`) is honored; without one, the value is read in the time zone configured in Home Assistant. A date without a time means midnight at the start of that day, so `end_date` does not include the day it names. The same applies to `import_from_external_db`.
+
 ### Idempotency and resumability
 
 The import is **safe to run multiple times**. Before inserting each interval, it checks whether an overlapping observation already exists in ha_recorder_ext. If the import is interrupted (e.g. HA restart), re-running it skips already-imported time ranges and continues from the first gap.
@@ -300,8 +302,6 @@ Connection parameters are used only for the duration of the call and are not per
 
 ## Known limitations
 
-- The import actions read `start_date` and `end_date` as UTC and ignore an explicit offset
-  ([#91](https://github.com/Matzaptor/ha-recorder-ext/issues/91)).
 - DuckDB backend is temporarily disabled — it crashes the Python interpreter on shutdown
   under Python 3.14. Selecting `duckdb` raises a clear configuration error.
 - `import_from_external_db` only supports HA Recorder backups using the 2023.4+ schema

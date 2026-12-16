@@ -11,6 +11,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Import actions ignored the UTC offset in `start_date` and `end_date`.** Offsets are now
+  converted, and a value without one is read in the Home Assistant time zone instead of UTC. An
+  unreadable date is reported as a validation error
+  ([#91](https://github.com/Matzaptor/ha-recorder-ext/issues/91)).
 - **PostgreSQL: one rejected value silently discarded the whole flush batch**, which was still
   reported as written. Each entity change is now written under its own savepoint, so only the
   rejected one is lost ([#90](https://github.com/Matzaptor/ha-recorder-ext/issues/90)).

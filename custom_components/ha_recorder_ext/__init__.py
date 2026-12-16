@@ -20,6 +20,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.service import async_register_admin_service
+from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
 from .const import (
@@ -102,6 +103,21 @@ class _StateSnapshot:
     ts: datetime
 
 
+def _parse_service_date(raw: str) -> datetime:
+    """Parse a date or datetime given to an import action and return it in UTC.
+
+    An explicit offset is converted. A value without one is read in the time
+    zone configured in Home Assistant.
+    """
+    try:
+        value = datetime.fromisoformat(raw)
+    except ValueError as err:
+        raise ServiceValidationError(
+            f"Invalid date {raw!r}: expected an ISO 8601 date or datetime"
+        ) from err
+    return dt_util.as_utc(value)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     backend = create_backend(entry.data, hass.config.config_dir)
     try:
@@ -132,11 +148,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         exclude_attributes: list[str] | None = call.data.get("exclude_attributes")
 
         start_time: datetime | None = (
-            datetime.fromisoformat(raw_start).replace(tzinfo=UTC) if raw_start else None
+            _parse_service_date(raw_start) if raw_start else None
         )
-        end_time = (
-            datetime.fromisoformat(raw_end).replace(tzinfo=UTC) if raw_end else now
-        )
+        end_time = _parse_service_date(raw_end) if raw_end else now
 
         importer = RecorderImporter(
             hass,
@@ -211,11 +225,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         exclude_attributes: list[str] | None = call.data.get("exclude_attributes")
 
         start_time: datetime | None = (
-            datetime.fromisoformat(raw_start).replace(tzinfo=UTC) if raw_start else None
+            _parse_service_date(raw_start) if raw_start else None
         )
-        end_time = (
-            datetime.fromisoformat(raw_end).replace(tzinfo=UTC) if raw_end else now
-        )
+        end_time = _parse_service_date(raw_end) if raw_end else now
 
         reader = create_external_recorder_reader(db_type, dict(call.data))
         importer = ExternalRecorderImporter(
