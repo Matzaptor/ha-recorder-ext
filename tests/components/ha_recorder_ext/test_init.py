@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import nullcontext
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+import sqlite3
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
@@ -645,6 +646,74 @@ class TestUnloadDuringImport:
             expected.insert(1, "reader closed")
         assert events == expected
         assert not coordinator.is_importing
+
+
+class TestImportAndQueuedChanges:
+    async def test_import_does_not_duplicate_changes_still_queued(
+        self, hass: HomeAssistant, tmp_path
+    ) -> None:
+        from custom_components.ha_recorder_ext.importer import RecorderImporter
+
+        database = tmp_path / "queued.db"
+        entry = _make_entry(hass, **{CONF_DB_PATH: str(database)})
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        states = []
+        for value in ("a", "b", "c"):
+            hass.states.async_set("sensor.queued", value)
+            states.append(hass.states.get("sensor.queued"))
+        await hass.async_block_till_done()
+
+        async def _fetch_states(*args: object) -> dict:
+            return {"sensor.queued": states}
+
+        with patch.object(RecorderImporter, "_fetch_states", _fetch_states):
+            await hass.services.async_call(
+                DOMAIN,
+                SERVICE_IMPORT_FROM_RECORDER,
+                {
+                    "start_date": (datetime.now(UTC) - timedelta(hours=1)).isoformat(),
+                    "entity_ids": ["sensor.queued"],
+                },
+                blocking=True,
+            )
+            await hass.async_block_till_done(wait_background_tasks=True)
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+        with sqlite3.connect(database) as conn:
+            rows = conn.execute(
+                "SELECT value_str FROM observations WHERE field = 'state' "
+                "ORDER BY first_seen"
+            ).fetchall()
+        assert [row[0] for row in rows] == ["a", "b", "c"]
+
+    async def test_unload_lets_the_flush_of_an_import_finish(
+        self, hass: HomeAssistant, patched_factory, mock_backend
+    ) -> None:
+        events: list[str] = []
+        writing = asyncio.Event()
+
+        async def _slow_insert(*args: object) -> None:
+            writing.set()
+            await asyncio.sleep(0.05)
+
+        mock_backend.insert_observation.side_effect = _slow_insert
+        mock_backend.commit.side_effect = lambda: events.append("commit")
+        mock_backend.close.side_effect = lambda: events.append("backend closed")
+        entry = _make_entry(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        hass.states.async_set("sensor.queued", "1")
+        await hass.async_block_till_done()
+
+        await hass.services.async_call(
+            DOMAIN, SERVICE_IMPORT_FROM_RECORDER, {}, blocking=True
+        )
+        async with asyncio.timeout(5):
+            await writing.wait()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+        assert events == ["commit", "backend closed"]
 
 
 class TestImportDates:

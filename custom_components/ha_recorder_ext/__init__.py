@@ -171,6 +171,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         async def _run() -> None:
             try:
+                # The importer skips what is stored, so store what is queued
+                await coordinator.async_flush()
                 count = await importer.run(
                     start_time,
                     end_time,
@@ -256,6 +258,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             try:
                 await reader.connect()
                 try:
+                    # The importer skips what is stored, so store what is queued
+                    await coordinator.async_flush()
                     count = await importer.run(
                         start_time,
                         end_time,
@@ -403,6 +407,10 @@ class RecorderCoordinator:
             self._hass, import_coro, f"{DOMAIN} import"
         )
 
+    async def async_flush(self) -> None:
+        """Write what is queued, without waiting for the next interval."""
+        await self._flush()
+
     @property
     def queue_size(self) -> int:
         return self._queue.qsize()
@@ -524,21 +532,17 @@ class RecorderCoordinator:
         if self._unsub_stop is not None:
             self._unsub_stop()
             self._unsub_stop = None
-        # The import writes to the backend, so it has to end before close()
-        if self._import_task is not None:
-            self._import_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._import_task
-            self._import_task = None
-        if self._flush_task is not None:
-            # Cancel between two flushes: a flush interrupted inside its
-            # transaction would never release the backend, and the final
-            # flush below would wait for it forever
-            async with self._flush_lock:
-                self._flush_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await self._flush_task
-            self._flush_task = None
+        # Cancel between two flushes: a flush interrupted inside its
+        # transaction would never release the backend, and the final flush
+        # below would wait for it forever. The import also writes to the
+        # backend, so it has to end before close().
+        async with self._flush_lock:
+            for task in (self._import_task, self._flush_task):
+                if task is not None:
+                    task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await task
+            self._import_task = self._flush_task = None
 
         await self._flush()
         self._clear_write_issue()
