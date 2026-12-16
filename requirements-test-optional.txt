@@ -1,2 +1,2 @@
-aiomysql>=0.2.0
-asyncpg>=0.29.0
+aiomysql>=0.3.2
+asyncpg>=0.32.0
