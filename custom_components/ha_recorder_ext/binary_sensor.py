@@ -15,6 +15,9 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import RecorderCoordinator
 from .const import DOMAIN
 
+# The entities only read the coordinator's state in memory: nothing to limit
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant,

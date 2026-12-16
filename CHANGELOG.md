@@ -32,7 +32,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The code is formatted and linted with ruff and passes strict mypy, and CI checks both.
 - Development now happens on `main`; added a security policy and templates for issues and pull
   requests, and pinned all GitHub Actions to commit SHAs.
-- CI runs the storage contract tests against real MariaDB, MySQL and PostgreSQL servers.
+- CI runs the storage contract tests against real MariaDB, MySQL and PostgreSQL servers, and
+  enforces a minimum test coverage.
+- `quality_scale.yaml` now reports the real state of every rule
+  ([#94](https://github.com/Matzaptor/ha-recorder-ext/issues/94)).
+- The reconfigure form describes its fields.
 
 ---
 

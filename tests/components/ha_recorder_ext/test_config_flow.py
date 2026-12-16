@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 import uuid
 
@@ -849,3 +850,62 @@ async def test_options_flow_rejects_failed_flush_threshold_out_of_range(
             result["flow_id"],
             user_input={CONF_FAILED_FLUSH_THRESHOLD: value},
         )
+
+
+# ---------------------------------------------------------------------------
+# Database check, not mocked
+# ---------------------------------------------------------------------------
+
+
+async def _submit_embedded(hass: HomeAssistant, db_path: str) -> dict:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input={CONF_DB_TYPE: DB_TYPE_SQLITE}
+    )
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input={CONF_DB_PATH: db_path}
+    )
+
+
+async def test_usable_database_creates_the_entry(
+    hass: HomeAssistant, tmp_path: Path
+) -> None:
+    with patch(
+        "custom_components.ha_recorder_ext.async_setup_entry", return_value=True
+    ):
+        result = await _submit_embedded(hass, str(tmp_path / "new.db"))
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+
+
+async def test_unusable_database_is_reported(
+    hass: HomeAssistant, tmp_path: Path
+) -> None:
+    broken = tmp_path / "broken.db"
+    broken.write_bytes(b"this is not a database" * 100)
+
+    result = await _submit_embedded(hass, str(broken))
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
+async def test_reconfigure_keeps_the_form_on_database_failure(
+    hass: HomeAssistant,
+) -> None:
+    entry = _entry_with_options(hass)
+    result = await entry.start_reconfigure_flow(hass)
+
+    with patch(
+        "custom_components.ha_recorder_ext.config_flow._test_backend",
+        return_value="cannot_connect",
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input={CONF_DB_PATH: "other.db"}
+        )
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": "cannot_connect"}
+    assert entry.data[CONF_DB_PATH] == DEFAULT_DB_PATH
