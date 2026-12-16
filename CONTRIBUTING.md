@@ -144,6 +144,15 @@ Before requesting review, verify:
 
 ---
 
+## Releases (maintainers)
+
+1. Set `version` in `manifest.json`, update `CHANGELOG.md` and merge to `dev/main`.
+2. Wait for the workflows to pass.
+3. Save a **draft** GitHub release tagged `v<version>`. Do not publish it by hand: a published release is immutable.
+4. Run the **Release** workflow on `dev/main` with that tag: it attaches `ha_recorder_ext.zip` and publishes the release.
+
+---
+
 ## What not to contribute (yet)
 
 The following are out of scope until the core integration is stable:
