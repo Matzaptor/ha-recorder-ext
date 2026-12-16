@@ -236,26 +236,6 @@ The integration exposes diagnostics data under **Settings → Devices & Services
 | `coordinator` | `last_error_type` | Exception class of the last write error, or `null` |
 | `coordinator` | `last_error_at` | UTC ISO 8601 timestamp of the last write error, or `null` |
 
-## Development setup
-
-```bash
-# Clone the repository
-git clone https://github.com/Matzaptor/ha-recorder-ext.git
-cd ha-recorder-ext
-
-# Create a virtual environment (Python 3.13+)
-python3.13 -m venv .venv
-source .venv/bin/activate
-
-# Install test dependencies
-pip install -r requirements-test.txt
-
-# Run tests
-pytest tests/ -v
-```
-
-Tests use `pytest-homeassistant-custom-component` and do not require a running Home Assistant instance or a real database server. MySQL and PostgreSQL backend tests use mocked drivers.
-
 ## Importing historical data from the HA Recorder
 
 If you have months or years of history in the built-in HA Recorder, you can backfill ha_recorder_ext using the **Import from Recorder** service.
@@ -320,6 +300,10 @@ Connection parameters are used only for the duration of the call and are not per
 
 ## Known limitations
 
+- On PostgreSQL, a single rejected value makes the whole flush batch be lost without an error
+  ([#90](https://github.com/Matzaptor/ha-recorder-ext/issues/90)).
+- The import actions read `start_date` and `end_date` as UTC and ignore an explicit offset
+  ([#91](https://github.com/Matzaptor/ha-recorder-ext/issues/91)).
 - DuckDB backend is temporarily disabled — it crashes the Python interpreter on shutdown
   under Python 3.14. Selecting `duckdb` raises a clear configuration error.
 - `import_from_external_db` only supports HA Recorder backups using the 2023.4+ schema
