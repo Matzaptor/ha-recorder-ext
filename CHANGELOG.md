@@ -11,6 +11,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A database connection or pool stayed open when setup failed** on a migration or schema check,
+  adding one at every retry ([#92](https://github.com/Matzaptor/ha-recorder-ext/issues/92)).
 - **Import actions ignored the UTC offset in `start_date` and `end_date`.** Offsets are now
   converted, and a value without one is read in the Home Assistant time zone instead of UTC. An
   unreadable date is reported as a validation error

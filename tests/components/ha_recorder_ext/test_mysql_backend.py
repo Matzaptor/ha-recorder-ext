@@ -18,19 +18,23 @@ from custom_components.ha_recorder_ext.storage.uuid7 import uuid7
 # ---------------------------------------------------------------------------
 # Ensure mysql.py is importable even when aiomysql is not installed.
 # All tests replace _mysql_module.aiomysql with a test-specific mock via
-# patch.object, so this stub is only needed for the top-level import.
+# patch.object, so this stub is only needed for the top-level import. It must not
+# shadow an installed driver: the contract tests use the real one.
 # ---------------------------------------------------------------------------
-_AIOMYSQL_STUB = types.ModuleType("aiomysql")
-_AIOMYSQL_STUB.Pool = object  # type: ignore[attr-defined]
-_AIOMYSQL_STUB.Connection = object  # type: ignore[attr-defined]
-_cursors_stub = types.ModuleType("aiomysql.cursors")
-_cursors_stub.Cursor = object  # type: ignore[attr-defined]
-_AIOMYSQL_STUB.cursors = _cursors_stub  # type: ignore[attr-defined]
-sys.modules.setdefault("aiomysql", _AIOMYSQL_STUB)
-sys.modules.setdefault("aiomysql.cursors", _cursors_stub)
+try:
+    import aiomysql  # noqa: F401
+except ImportError:
+    _AIOMYSQL_STUB = types.ModuleType("aiomysql")
+    _AIOMYSQL_STUB.Pool = object  # type: ignore[attr-defined]
+    _AIOMYSQL_STUB.Connection = object  # type: ignore[attr-defined]
+    _cursors_stub = types.ModuleType("aiomysql.cursors")
+    _cursors_stub.Cursor = object  # type: ignore[attr-defined]
+    _AIOMYSQL_STUB.cursors = _cursors_stub  # type: ignore[attr-defined]
+    sys.modules.setdefault("aiomysql", _AIOMYSQL_STUB)
+    sys.modules.setdefault("aiomysql.cursors", _cursors_stub)
 
-import custom_components.ha_recorder_ext.storage.mysql as _mysql_module  # noqa: E402
-from custom_components.ha_recorder_ext.storage.mysql import MySQLBackend  # noqa: E402
+import custom_components.ha_recorder_ext.storage.mysql as _mysql_module
+from custom_components.ha_recorder_ext.storage.mysql import MySQLBackend
 
 # ---------------------------------------------------------------------------
 # Test constants
