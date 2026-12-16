@@ -11,6 +11,16 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [2.5.4] — 2026-12-16
+
+### Changed
+
+- Releases now ship `ha_recorder_ext.zip`, which is what gets downloaded on install and update.
+- Added a security policy and templates for issues and pull requests; all GitHub Actions are
+  pinned to commit SHAs. The integration code is the same as in 2.5.3.
+
+---
+
 ## [2.5.3] — 2026-12-14
 
 ### Changed

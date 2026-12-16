@@ -1,0 +1,30 @@
+name: Bug report
+description: Something does not behave as described in the README
+labels: [bug]
+body:
+  - type: input
+    attributes:
+      label: Home Assistant version
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: HA External Recorder version
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Database backend
+      options: [SQLite, MySQL, MariaDB, PostgreSQL]
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Diagnostics and log
+      description: Settings > Devices & services > HA External Recorder > Download diagnostics. Remove passwords, host names and personal data before posting.
+      render: text

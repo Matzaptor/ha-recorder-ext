@@ -1,0 +1,49 @@
+name: Release
+
+# The ZIP is attached while the release is still a draft: a published release can
+# be immutable, and the download counter only counts attached files.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the draft release to publish, for example v1.2.3
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read # to check that the commit passed CI
+      contents: write # to publish the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the branch, the draft and the version
+        run: |
+          test "$GITHUB_REF_NAME" = "$DEFAULT_BRANCH"
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = "true"
+          test "v$(jq -r .version custom_components/ha_recorder_ext/manifest.json)" = "$TAG"
+      - name: Check that this commit passed CI
+        run: |
+          for workflow in tests.yml hacs-validate.yml; do
+            result=$(gh run list --workflow "$workflow" --commit "$GITHUB_SHA" --event push --json conclusion --jq '.[0].conclusion')
+            echo "$workflow: ${result:-not run}"
+            test "$result" = "success"
+          done
+      - name: Build the archive
+        working-directory: custom_components/ha_recorder_ext
+        run: zip -r "$RUNNER_TEMP/ha_recorder_ext.zip" . -x '*__pycache__*'
+      - name: Attach the archive and publish
+        run: |
+          gh release upload "$TAG" "$RUNNER_TEMP/ha_recorder_ext.zip" --clobber
+          gh release edit "$TAG" --draft=false --target "$GITHUB_SHA"
