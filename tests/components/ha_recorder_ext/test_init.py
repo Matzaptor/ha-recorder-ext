@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -47,6 +48,7 @@ def _make_entry(hass: HomeAssistant, **overrides) -> MockConfigEntry:
 
 def _mock_backend() -> MagicMock:
     backend = AsyncMock()
+    backend.savepoint = MagicMock(side_effect=nullcontext)
     backend.get_latest_observation.return_value = None
     backend.get_or_create_entity.return_value = __import__("uuid").uuid4()
     return backend
@@ -104,6 +106,7 @@ class TestSetupAndUnload:
         entry = _make_entry(hass)
         with patch("custom_components.ha_recorder_ext.create_backend") as mock_factory:
             mock_backend = AsyncMock()
+            mock_backend.savepoint = MagicMock(side_effect=nullcontext)
             mock_backend.initialize.side_effect = OSError("disk full")
             mock_factory.return_value = mock_backend
 

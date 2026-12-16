@@ -298,6 +298,20 @@ class PostgreSQLBackend(StorageBackend):
             self._lock.release()
 
     @asynccontextmanager
+    async def savepoint(self) -> AsyncIterator[None]:
+        """Run the enclosed writes in a nested transaction (a SAVEPOINT).
+
+        Without it, one rejected statement aborts the whole transaction: every
+        later statement fails and COMMIT rolls back without raising.
+        """
+        if self._transaction_owner is not asyncio.current_task():
+            yield
+            return
+        assert self._conn is not None
+        async with self._conn.transaction():
+            yield
+
+    @asynccontextmanager
     async def _serialize(self) -> AsyncIterator[None]:
         """Hold the backend-wide lock unless the *current task* owns the open transaction.
 

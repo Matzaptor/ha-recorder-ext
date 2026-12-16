@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 import uuid
 
 from homeassistant.core import HomeAssistant
@@ -47,6 +48,7 @@ def _make_entry(hass: HomeAssistant, options: dict | None = None) -> MockConfigE
 
 def _mock_backend() -> AsyncMock:
     backend = AsyncMock()
+    backend.savepoint = MagicMock(side_effect=nullcontext)
     backend.get_latest_observation.return_value = None
     backend.get_or_create_entity.return_value = uuid.uuid4()
     return backend

@@ -579,7 +579,8 @@ class RecorderCoordinator:
         last_error: Exception | None = None
         for snap in snapshots:
             try:
-                await self._process_snapshot(snap)
+                async with self._backend.savepoint():
+                    await self._process_snapshot(snap)
             except Exception as err:
                 failed += 1
                 last_error = err

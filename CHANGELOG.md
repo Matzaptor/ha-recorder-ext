@@ -9,6 +9,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **PostgreSQL: one rejected value silently discarded the whole flush batch**, which was still
+  reported as written. Each entity change is now written under its own savepoint, so only the
+  rejected one is lost ([#90](https://github.com/Matzaptor/ha-recorder-ext/issues/90)).
+
 ### Changed
 
 - Releases now ship `ha_recorder_ext.zip`, which is what gets downloaded on install and update.
