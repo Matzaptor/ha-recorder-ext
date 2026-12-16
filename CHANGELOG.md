@@ -11,6 +11,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **An import could duplicate the latest changes.** Observations still waiting in the queue were
+  not visible to the importer, which inserted them again. The queue is now written first.
 - **Reloading or removing the integration while it was writing could hang forever.** The flush
   loop was cancelled inside its transaction, which kept the database locked and left the final
   flush waiting for it.
