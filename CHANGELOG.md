@@ -9,10 +9,6 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
----
-
-## [2.5.4] — 2026-12-16
-
 ### Changed
 
 - Releases now ship `ha_recorder_ext.zip`, which is what gets downloaded on install and update.
@@ -756,8 +752,7 @@ A second import service, `import_from_external_db`, brings in history from an ex
 - GitHub Actions CI matrix: Python 3.12, 3.13, 3.14
 - 59 automated tests covering config flow, serialization, storage, deduplication, migrations, lifecycle, filters, and graceful shutdown
 
-[Unreleased]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.4...HEAD
-[2.5.4]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.3...v2.5.4
+[Unreleased]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.3...HEAD
 [2.5.3]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.2...v2.5.3
 [2.5.2]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.1...v2.5.2
 [2.5.1]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.0...v2.5.1
