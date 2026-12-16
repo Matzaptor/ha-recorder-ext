@@ -6,6 +6,9 @@ updates:
       interval: weekly
     commit-message:
       prefix: "chore"
+    # Keep the minimum versions: the Home Assistant test package pins what it needs,
+    # so raising them only creates conflicts. Exact pins are still updated.
+    versioning-strategy: increase-if-necessary
     groups:
       # The Home Assistant test package pins many of the other dependencies
       python:
