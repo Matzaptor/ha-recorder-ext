@@ -4,6 +4,7 @@
 
 Use the [issue templates](https://github.com/Matzaptor/ha-recorder-ext/issues/new/choose). Report
 vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Development setup
 
