@@ -1,13 +1,14 @@
 """Behavioral tests for MySQLBackend (aiomysql fully mocked)."""
+
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime, timedelta, timezone
 import logging
 import sys
 import types
-import uuid
-from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
+import uuid
 
 import pytest
 
@@ -34,7 +35,7 @@ from custom_components.ha_recorder_ext.storage.mysql import MySQLBackend  # noqa
 # ---------------------------------------------------------------------------
 # Test constants
 # ---------------------------------------------------------------------------
-TS = datetime(2026, 5, 6, 10, 0, 0, tzinfo=timezone.utc)
+TS = datetime(2026, 5, 6, 10, 0, 0, tzinfo=UTC)
 TS_STR = "2026-05-06T10:00:00+00:00"
 
 
@@ -43,7 +44,9 @@ TS_STR = "2026-05-06T10:00:00+00:00"
 # ---------------------------------------------------------------------------
 
 
-def _obs(entity_pk: uuid.UUID, field: str, value_type: str, **kwargs: object) -> ObservationRecord:
+def _obs(
+    entity_pk: uuid.UUID, field: str, value_type: str, **kwargs: object
+) -> ObservationRecord:
     return ObservationRecord(
         id=uuid7(),
         entity_pk=entity_pk,
@@ -67,6 +70,7 @@ class _DualMock:
     def __await__(self):
         async def _coro():
             return self._inner
+
         return _coro().__await__()
 
     def close(self) -> None:
@@ -226,7 +230,7 @@ class TestMySQLBackend:
 
             with patch.object(_mysql_module.asyncio, "wait_for", _timeout):
                 with pytest.raises(
-                    TimeoutError, match="localhost:3306.*pool may be exhausted"
+                    TimeoutError, match=r"localhost:3306.*pool may be exhausted"
                 ):
                     await backend.get_or_create_entity("sensor.x", "sensor", TS)
 
@@ -274,7 +278,9 @@ class TestMySQLBackend:
 
     async def test_initialize_raises_on_missing_migration_function(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))  # current is 2; integration wants 3, unregistered
+        cur.fetchone = AsyncMock(
+            return_value=(2,)
+        )  # current is 2; integration wants 3, unregistered
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -336,7 +342,10 @@ class TestMySQLBackend:
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
-            with caplog.at_level(logging.WARNING, logger="custom_components.ha_recorder_ext.storage.mysql"):
+            with caplog.at_level(
+                logging.WARNING,
+                logger="custom_components.ha_recorder_ext.storage.mysql",
+            ):
                 await backend.initialize()  # must still not raise
 
         assert "Index creation failed and was skipped" in caplog.text
@@ -418,7 +427,10 @@ class TestMySQLBackend:
 
         executed_sql = [call.args[0] for call in cur.execute.call_args_list]
         assert sum(sql.startswith("CREATE INDEX") for sql in executed_sql) == 3
-        assert not any(sql.startswith("CREATE TABLE IF NOT EXISTS observations") for sql in executed_sql)
+        assert not any(
+            sql.startswith("CREATE TABLE IF NOT EXISTS observations")
+            for sql in executed_sql
+        )
         assert any(sql.startswith("UPDATE schema_version") for sql in executed_sql)
         conn.commit.assert_called_once()
 
@@ -512,7 +524,9 @@ class TestMySQLBackend:
             cur.execute.reset_mock()
             await backend.get_or_create_entity("sensor.temp", "sensor", TS)
 
-        update_calls = [c for c in cur.execute.call_args_list if "UPDATE entities" in c.args[0]]
+        update_calls = [
+            c for c in cur.execute.call_args_list if "UPDATE entities" in c.args[0]
+        ]
         assert len(update_calls) == 1
 
     # ------------------------------------------------------------------
@@ -547,27 +561,43 @@ class TestMySQLBackend:
 
         assert result is None
 
-    @pytest.mark.parametrize("field,vtype,col_idx,value", [
-        ("state", "str", 4, "on"),
-        ("count", "int", 5, 42),
-        ("temp", "float", 6, 21.5),
-        ("flag", "bool", 7, 1),
-        ("ts_field", "datetime", 8, "2026-05-06T10:00:00+00:00"),
-        ("d_field", "date", 9, "2026-05-06"),
-        ("t_field", "time", 10, "10:00:00"),
-        ("data", "json", 11, '{"k": 1}'),
-    ])
+    @pytest.mark.parametrize(
+        "field,vtype,col_idx,value",
+        [
+            ("state", "str", 4, "on"),
+            ("count", "int", 5, 42),
+            ("temp", "float", 6, 21.5),
+            ("flag", "bool", 7, 1),
+            ("ts_field", "datetime", 8, "2026-05-06T10:00:00+00:00"),
+            ("d_field", "date", 9, "2026-05-06"),
+            ("t_field", "time", 10, "10:00:00"),
+            ("data", "json", 11, '{"k": 1}'),
+        ],
+    )
     async def test_get_latest_observation_all_value_types(
         self, field: str, vtype: str, col_idx: int, value: object
     ) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
         entity_pk = uuid7()
         obs_id = uuid7()
-        row = list((
-            obs_id.bytes, entity_pk.bytes, field, vtype,
-            None, None, None, None, None, None, None, None,
-            TS_STR, TS_STR,
-        ))
+        row = list(
+            (
+                obs_id.bytes,
+                entity_pk.bytes,
+                field,
+                vtype,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                TS_STR,
+                TS_STR,
+            )
+        )
         row[col_idx] = value
         cur.fetchone = AsyncMock(side_effect=[(2,), tuple(row)])
 
@@ -596,12 +626,16 @@ class TestMySQLBackend:
             cur.execute.reset_mock()
             await backend.insert_observation(obs)
 
-        insert_calls = [c for c in cur.execute.call_args_list if "INSERT INTO observations" in c.args[0]]
+        insert_calls = [
+            c
+            for c in cur.execute.call_args_list
+            if "INSERT INTO observations" in c.args[0]
+        ]
         assert len(insert_calls) == 1
         params = insert_calls[0].args[1]
-        assert params[2] == "state"   # field
-        assert params[3] == "float"   # value_type
-        assert params[6] == 21.5      # value_float
+        assert params[2] == "state"  # field
+        assert params[3] == "float"  # value_type
+        assert params[6] == 21.5  # value_float
 
     async def test_insert_observation_str(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
@@ -615,7 +649,11 @@ class TestMySQLBackend:
             cur.execute.reset_mock()
             await backend.insert_observation(obs)
 
-        insert_calls = [c for c in cur.execute.call_args_list if "INSERT INTO observations" in c.args[0]]
+        insert_calls = [
+            c
+            for c in cur.execute.call_args_list
+            if "INSERT INTO observations" in c.args[0]
+        ]
         params = insert_calls[0].args[1]
         assert params[3] == "str"
         assert params[4] == "on"  # value_str
@@ -632,7 +670,11 @@ class TestMySQLBackend:
             cur.execute.reset_mock()
             await backend.insert_observation(obs)
 
-        insert_calls = [c for c in cur.execute.call_args_list if "INSERT INTO observations" in c.args[0]]
+        insert_calls = [
+            c
+            for c in cur.execute.call_args_list
+            if "INSERT INTO observations" in c.args[0]
+        ]
         params = insert_calls[0].args[1]
         assert params[3] == "int"
         assert params[5] == 99  # value_int
@@ -649,7 +691,11 @@ class TestMySQLBackend:
             cur.execute.reset_mock()
             await backend.insert_observation(obs)
 
-        insert_calls = [c for c in cur.execute.call_args_list if "INSERT INTO observations" in c.args[0]]
+        insert_calls = [
+            c
+            for c in cur.execute.call_args_list
+            if "INSERT INTO observations" in c.args[0]
+        ]
         params = insert_calls[0].args[1]
         assert params[3] == "bool"
         assert params[7] == 1  # value_bool
@@ -666,7 +712,11 @@ class TestMySQLBackend:
             cur.execute.reset_mock()
             await backend.insert_observation(obs)
 
-        insert_calls = [c for c in cur.execute.call_args_list if "INSERT INTO observations" in c.args[0]]
+        insert_calls = [
+            c
+            for c in cur.execute.call_args_list
+            if "INSERT INTO observations" in c.args[0]
+        ]
         params = insert_calls[0].args[1]
         assert params[3] == "json"
         assert params[11] == '{"k": 1}'  # value_json
@@ -683,10 +733,14 @@ class TestMySQLBackend:
             cur.execute.reset_mock()
             await backend.insert_observation(obs)
 
-        insert_calls = [c for c in cur.execute.call_args_list if "INSERT INTO observations" in c.args[0]]
+        insert_calls = [
+            c
+            for c in cur.execute.call_args_list
+            if "INSERT INTO observations" in c.args[0]
+        ]
         params = insert_calls[0].args[1]
-        assert params[0] == obs.id.hex         # id as hex for UNHEX()
-        assert params[1] == entity_pk.hex      # entity_pk as hex for UNHEX()
+        assert params[0] == obs.id.hex  # id as hex for UNHEX()
+        assert params[1] == entity_pk.hex  # entity_pk as hex for UNHEX()
 
     async def test_insert_observation_formats_timestamps_as_utc_iso(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
@@ -700,7 +754,11 @@ class TestMySQLBackend:
             cur.execute.reset_mock()
             await backend.insert_observation(obs)
 
-        insert_calls = [c for c in cur.execute.call_args_list if "INSERT INTO observations" in c.args[0]]
+        insert_calls = [
+            c
+            for c in cur.execute.call_args_list
+            if "INSERT INTO observations" in c.args[0]
+        ]
         params = insert_calls[0].args[1]
         assert params[12] == TS_STR  # first_seen
         assert params[13] == TS_STR  # last_seen
@@ -734,11 +792,15 @@ class TestMySQLBackend:
             cur.execute.reset_mock()
             await backend.update_last_seen(obs_id, ts2)
 
-        update_calls = [c for c in cur.execute.call_args_list if "UPDATE observations SET last_seen" in c.args[0]]
+        update_calls = [
+            c
+            for c in cur.execute.call_args_list
+            if "UPDATE observations SET last_seen" in c.args[0]
+        ]
         assert len(update_calls) == 1
         params = update_calls[0].args[1]
         assert params[0] == "2026-05-06T11:00:00+00:00"  # formatted ts
-        assert params[1] == obs_id.hex                  # hex for UNHEX()
+        assert params[1] == obs_id.hex  # hex for UNHEX()
 
     # ------------------------------------------------------------------
     # Observations: has_observations_in_range
@@ -770,7 +832,9 @@ class TestMySQLBackend:
 
         assert result is False
 
-    async def test_has_observations_in_range_passes_end_before_start_in_params(self) -> None:
+    async def test_has_observations_in_range_passes_end_before_start_in_params(
+        self,
+    ) -> None:
         """SQL uses first_seen <= end AND last_seen >= start, so end is param[2], start is param[3]."""
         cur, conn, pool, aiomysql_mock = _default_mocks()
         cur.fetchone = AsyncMock(side_effect=[(2,), None])
@@ -784,12 +848,14 @@ class TestMySQLBackend:
             cur.execute.reset_mock()
             await backend.has_observations_in_range(entity_pk, "state", start, end)
 
-        range_calls = [c for c in cur.execute.call_args_list if "first_seen" in c.args[0]]
+        range_calls = [
+            c for c in cur.execute.call_args_list if "first_seen" in c.args[0]
+        ]
         assert len(range_calls) == 1
         params = range_calls[0].args[1]
         assert params[0] == entity_pk.hex
         assert params[1] == "state"
-        assert params[2] == _mysql_module._fmt(end)    # end comes before start
+        assert params[2] == _mysql_module._fmt(end)  # end comes before start
         assert params[3] == _mysql_module._fmt(start)
 
     # ------------------------------------------------------------------
@@ -833,7 +899,9 @@ class TestMySQLBackend:
             task = asyncio.create_task(_concurrent_fetch())
             await asyncio.sleep(0)
             await asyncio.sleep(0)
-            assert not task.done(), "concurrent call must block while the transaction is open"
+            assert not task.done(), (
+                "concurrent call must block while the transaction is open"
+            )
 
             order.append("commit")
             await backend.commit()
@@ -886,8 +954,8 @@ class TestMySQLBackend:
             await backend.insert_observation(obs)
             await backend.commit()
 
-        pool.acquire.assert_called_once()   # only the begin() acquire
-        conn.commit.assert_called_once()    # only MySQLBackend.commit(), not _execute
+        pool.acquire.assert_called_once()  # only the begin() acquire
+        conn.commit.assert_called_once()  # only MySQLBackend.commit(), not _execute
 
     async def test_fetchone_in_transaction_uses_active_conn(self) -> None:
         """_fetchone in transaction mode goes through self._conn, not pool.acquire()."""

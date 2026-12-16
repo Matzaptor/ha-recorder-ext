@@ -9,6 +9,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The code is formatted and linted with ruff and passes strict mypy; CI checks both. No change in
+  behavior and no schema change.
+
 ---
 
 ## [2.5.4] — 2026-12-16

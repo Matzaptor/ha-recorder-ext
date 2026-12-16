@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-import logging
-import uuid
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+import uuid
 
 from .base import ObservationRecord, StorageBackend
 
@@ -56,14 +56,10 @@ CREATE TABLE IF NOT EXISTS observations (
 """
 
 _SQL_CREATE_INDEXES = (
-    "CREATE INDEX IF NOT EXISTS idx_obs_entity_field "
-    "ON observations(entity_pk, field)",
-
+    "CREATE INDEX IF NOT EXISTS idx_obs_entity_field ON observations(entity_pk, field)",
     "CREATE INDEX IF NOT EXISTS idx_obs_entity_field_last "
     "ON observations(entity_pk, field, last_seen DESC)",
-
-    "CREATE INDEX IF NOT EXISTS idx_obs_first_seen "
-    "ON observations(first_seen)",
+    "CREATE INDEX IF NOT EXISTS idx_obs_first_seen ON observations(first_seen)",
 )
 
 _SQL_SELECT_SCHEMA_VERSION = "SELECT version FROM schema_version LIMIT 1"
@@ -108,7 +104,7 @@ LIMIT 1
 """
 
 
-def _migrate_to_v2(conn: "duckdb.DuckDBPyConnection") -> None:
+def _migrate_to_v2(conn: duckdb.DuckDBPyConnection) -> None:
     """Ensure observation indexes exist. Re-running CREATE INDEX IF NOT
     EXISTS is a no-op on a database that already has them; it's a retrofit
     safety net for a database whose fresh-init index creation was somehow
@@ -136,8 +132,8 @@ def _from_blob(b: bytes) -> uuid.UUID:
 
 def _fmt(dt: datetime) -> str:
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc).isoformat()
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC).isoformat()
 
 
 class DuckDBBackend(StorageBackend):
@@ -258,11 +254,15 @@ class DuckDBBackend(StorageBackend):
     async def get_or_create_entity(
         self, entity_id: str, domain: str, ts: datetime
     ) -> uuid.UUID:
-        assert self._conn is not None
+        conn = self._conn
+        assert conn is not None
         ts_str = _fmt(ts)
 
         def _select() -> tuple[Any, ...] | None:
-            return self._conn.execute(_SQL_SELECT_ENTITY, [entity_id]).fetchone()
+            row: tuple[Any, ...] | None = conn.execute(
+                _SQL_SELECT_ENTITY, [entity_id]
+            ).fetchone()
+            return row
 
         row = await self._run_sync(_select)
 
@@ -270,19 +270,18 @@ class DuckDBBackend(StorageBackend):
             pk = _from_blob(bytes(row[0]))
 
             def _update() -> None:
-                self._conn.execute(
-                    _SQL_UPDATE_ENTITY_LAST_SEEN, [ts_str, _to_blob(pk)]
-                )
+                conn.execute(_SQL_UPDATE_ENTITY_LAST_SEEN, [ts_str, _to_blob(pk)])
 
             await self._run_sync(_update)
             await self._maybe_commit()
             return pk
 
         from .uuid7 import uuid7
+
         pk = uuid7()
 
         def _insert() -> None:
-            self._conn.execute(
+            conn.execute(
                 _SQL_INSERT_ENTITY,
                 [_to_blob(pk), entity_id, domain, ts_str, ts_str],
             )
@@ -298,18 +297,21 @@ class DuckDBBackend(StorageBackend):
     async def get_latest_observation(
         self, entity_pk: uuid.UUID, field_name: str
     ) -> ObservationRecord | None:
-        assert self._conn is not None
+        conn = self._conn
+        assert conn is not None
 
         def _select() -> tuple[Any, ...] | None:
-            return self._conn.execute(
+            row: tuple[Any, ...] | None = conn.execute(
                 _SQL_SELECT_LATEST_OBS, [_to_blob(entity_pk), field_name]
             ).fetchone()
+            return row
 
         row = await self._run_sync(_select)
         return _row_to_record(row) if row is not None else None
 
     async def insert_observation(self, obs: ObservationRecord) -> None:
-        assert self._conn is not None
+        conn = self._conn
+        assert conn is not None
         params = [
             _to_blob(obs.id),
             _to_blob(obs.entity_pk),
@@ -328,17 +330,18 @@ class DuckDBBackend(StorageBackend):
         ]
 
         def _insert() -> None:
-            self._conn.execute(_SQL_INSERT_OBS, params)
+            conn.execute(_SQL_INSERT_OBS, params)
 
         await self._run_sync(_insert)
         await self._maybe_commit()
 
     async def update_last_seen(self, obs_id: uuid.UUID, ts: datetime) -> None:
-        assert self._conn is not None
+        conn = self._conn
+        assert conn is not None
         params = [_fmt(ts), _to_blob(obs_id)]
 
         def _update() -> None:
-            self._conn.execute(_SQL_UPDATE_OBS_LAST_SEEN, params)
+            conn.execute(_SQL_UPDATE_OBS_LAST_SEEN, params)
 
         await self._run_sync(_update)
         await self._maybe_commit()
@@ -350,11 +353,15 @@ class DuckDBBackend(StorageBackend):
         start: datetime,
         end: datetime,
     ) -> bool:
-        assert self._conn is not None
+        conn = self._conn
+        assert conn is not None
         params = [_to_blob(entity_pk), field_name, _fmt(end), _fmt(start)]
 
         def _select() -> tuple[Any, ...] | None:
-            return self._conn.execute(_SQL_HAS_OBS_IN_RANGE, params).fetchone()
+            row: tuple[Any, ...] | None = conn.execute(
+                _SQL_HAS_OBS_IN_RANGE, params
+            ).fetchone()
+            return row
 
         row = await self._run_sync(_select)
         return row is not None

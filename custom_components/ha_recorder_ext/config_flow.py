@@ -3,10 +3,9 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
@@ -14,6 +13,7 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
     TextSelectorType,
 )
+import voluptuous as vol
 
 from .const import (
     CONF_DB_HOST,
@@ -57,15 +57,18 @@ _DEFAULT_PORT: dict[str, int] = {
 }
 
 
-async def _test_backend(hass: HomeAssistant, data: dict) -> str | None:
+async def _test_backend(hass: HomeAssistant, data: dict[str, Any]) -> str | None:
     """Try to initialise the backend; return an error key or None on success."""
     from .storage.factory import create_backend
+
     backend = create_backend(data, hass.config.config_dir)
     try:
         await backend.initialize()
         await backend.close()
     except Exception:
-        _LOGGER.exception("Database initialisation failed during config flow validation")
+        _LOGGER.exception(
+            "Database initialisation failed during config flow validation"
+        )
         return "cannot_connect"
     return None
 
@@ -74,7 +77,7 @@ def _default_path(db_type: str) -> str:
     return DEFAULT_DUCKDB_PATH if db_type == DB_TYPE_DUCKDB else DEFAULT_DB_PATH
 
 
-def _build_embedded_data(db_type: str, user_input: dict) -> dict:
+def _build_embedded_data(db_type: str, user_input: dict[str, Any]) -> dict[str, Any]:
     return {
         CONF_DB_TYPE: db_type,
         CONF_DB_PATH: user_input.get(CONF_DB_PATH, _default_path(db_type)),
@@ -84,7 +87,7 @@ def _build_embedded_data(db_type: str, user_input: dict) -> dict:
     }
 
 
-def _build_server_data(db_type: str, user_input: dict) -> dict:
+def _build_server_data(db_type: str, user_input: dict[str, Any]) -> dict[str, Any]:
     return {
         CONF_DB_TYPE: db_type,
         CONF_DB_HOST: user_input[CONF_DB_HOST],
@@ -131,7 +134,11 @@ def _server_schema(
     exclude_attributes: list[str] | None = None,
     password_required: bool = True,
 ) -> vol.Schema:
-    port = db_port if db_port is not None else _DEFAULT_PORT.get(db_type, DEFAULT_MYSQL_PORT)
+    port = (
+        db_port
+        if db_port is not None
+        else _DEFAULT_PORT.get(db_type, DEFAULT_MYSQL_PORT)
+    )
     # Never prefilled, even on reconfigure: only the marker (Required vs
     # Optional) changes, so the stored secret is never echoed back into the
     # browser. See async_step_reconfigure for how an empty submission falls
@@ -140,7 +147,9 @@ def _server_schema(
     return vol.Schema(
         {
             vol.Required(CONF_DB_HOST, default=db_host): str,
-            vol.Required(CONF_DB_PORT, default=port): vol.All(int, vol.Range(min=1, max=65535)),
+            vol.Required(CONF_DB_PORT, default=port): vol.All(
+                int, vol.Range(min=1, max=65535)
+            ),
             vol.Required(CONF_DB_NAME, default=db_name): str,
             vol.Required(CONF_DB_USERNAME, default=db_username): str,
             password_marker(CONF_DB_PASSWORD, default=""): TextSelector(
@@ -177,8 +186,8 @@ class HaRecorderExtConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     # ------------------------------------------------------------------
 
     async def async_step_user(
-        self, user_input: dict | None = None
-    ) -> FlowResult:
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         if user_input is not None:
             self._db_type = user_input[CONF_DB_TYPE]
             if self._db_type in DB_TYPE_EMBEDDED:
@@ -188,7 +197,11 @@ class HaRecorderExtConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
-                {vol.Required(CONF_DB_TYPE, default=DEFAULT_DB_TYPE): vol.In(_ALL_DB_TYPES)}
+                {
+                    vol.Required(CONF_DB_TYPE, default=DEFAULT_DB_TYPE): vol.In(
+                        _ALL_DB_TYPES
+                    )
+                }
             ),
             errors={},
         )
@@ -198,8 +211,8 @@ class HaRecorderExtConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     # ------------------------------------------------------------------
 
     async def async_step_embedded(
-        self, user_input: dict | None = None
-    ) -> FlowResult:
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
 
         if user_input is not None:
@@ -221,8 +234,8 @@ class HaRecorderExtConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     # ------------------------------------------------------------------
 
     async def async_step_server(
-        self, user_input: dict | None = None
-    ) -> FlowResult:
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
 
         if user_input is not None:
@@ -244,8 +257,8 @@ class HaRecorderExtConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     # ------------------------------------------------------------------
 
     async def async_step_reconfigure(
-        self, user_input: dict | None = None
-    ) -> FlowResult:
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         entry = self._get_reconfigure_entry()
         self._db_type = entry.data.get(CONF_DB_TYPE, DEFAULT_DB_TYPE)
         errors: dict[str, str] = {}
@@ -303,8 +316,8 @@ class HaRecorderExtOptionsFlow(config_entries.OptionsFlowWithReload):
         self._config_entry = config_entry
 
     async def async_step_init(
-        self, user_input: dict | None = None
-    ) -> FlowResult:
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         if user_input is not None:
             new_options: dict[str, Any] = {
                 CONF_FLUSH_INTERVAL: user_input[CONF_FLUSH_INTERVAL],
@@ -332,7 +345,8 @@ class HaRecorderExtOptionsFlow(config_entries.OptionsFlowWithReload):
         data = self._config_entry.data
 
         def _effective(key: str) -> list[str]:
-            return opts.get(key, data.get(key, []))
+            value: list[str] = opts.get(key, data.get(key, []))
+            return value
 
         return self.async_show_form(
             step_id="init",

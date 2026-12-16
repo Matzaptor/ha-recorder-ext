@@ -48,9 +48,7 @@ class _CoordinatorBinarySensor(BinarySensorEntity):
 
     async def async_added_to_hass(self) -> None:
         self._coordinator.register_own_entity(self.entity_id)
-        self.async_on_remove(
-            self._coordinator.async_add_listener(self._handle_update)
-        )
+        self.async_on_remove(self._coordinator.async_add_listener(self._handle_update))
 
     @callback
     def _handle_update(self) -> None:
@@ -92,7 +90,9 @@ class ImportProgressSensor(_CoordinatorBinarySensor):
     def extra_state_attributes(self) -> dict[str, object]:
         attrs: dict[str, object] = {}
         if self._coordinator.last_import_count is not None:
-            attrs["last_import_intervals_inserted"] = self._coordinator.last_import_count
+            attrs["last_import_intervals_inserted"] = (
+                self._coordinator.last_import_count
+            )
         return attrs
 
 

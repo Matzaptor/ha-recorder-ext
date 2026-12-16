@@ -1,23 +1,29 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 import sys
 import types
-import aiosqlite
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from unittest.mock import patch
 
+import aiosqlite
 import pytest
 
 from custom_components.ha_recorder_ext.const import DB_TYPE_SQLITE, DEFAULT_DB_PATH
 from custom_components.ha_recorder_ext.storage.base import ObservationRecord
 from custom_components.ha_recorder_ext.storage.factory import create_backend
-from custom_components.ha_recorder_ext.storage.serialization import serialize, values_equal
-from custom_components.ha_recorder_ext.storage.sqlite import SQLiteBackend, _MIGRATIONS, _SCHEMA_VERSION
+from custom_components.ha_recorder_ext.storage.serialization import (
+    serialize,
+    values_equal,
+)
+from custom_components.ha_recorder_ext.storage.sqlite import (
+    _SCHEMA_VERSION,
+    SQLiteBackend,
+)
 from custom_components.ha_recorder_ext.storage.uuid7 import uuid7
 
-TS = datetime(2026, 5, 6, 10, 0, 0, tzinfo=timezone.utc)
+TS = datetime(2026, 5, 6, 10, 0, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -50,7 +56,9 @@ class TestEntityManagement:
         pk2 = await backend.get_or_create_entity("sensor.temp", "sensor", TS)
         assert pk1 == pk2
 
-    async def test_different_entities_have_different_pks(self, backend: SQLiteBackend) -> None:
+    async def test_different_entities_have_different_pks(
+        self, backend: SQLiteBackend
+    ) -> None:
         pk1 = await backend.get_or_create_entity("sensor.temp", "sensor", TS)
         pk2 = await backend.get_or_create_entity("sensor.humidity", "sensor", TS)
         assert pk1 != pk2
@@ -91,10 +99,14 @@ class TestObservations:
         assert latest.first_seen == TS
         assert latest.last_seen == new_ts
 
-    async def test_different_fields_are_independent(self, backend: SQLiteBackend) -> None:
+    async def test_different_fields_are_independent(
+        self, backend: SQLiteBackend
+    ) -> None:
         pk = await backend.get_or_create_entity("sensor.temp", "sensor", TS)
         await backend.insert_observation(_obs(pk, "state", "float", value_float=20.5))
-        await backend.insert_observation(_obs(pk, "unit_of_measurement", "str", value_str="°C"))
+        await backend.insert_observation(
+            _obs(pk, "unit_of_measurement", "str", value_str="°C")
+        )
 
         state = await backend.get_latest_observation(pk, "state")
         unit = await backend.get_latest_observation(pk, "unit_of_measurement")
@@ -105,11 +117,19 @@ class TestObservations:
     async def test_get_latest_returns_most_recent(self, backend: SQLiteBackend) -> None:
         pk = await backend.get_or_create_entity("sensor.temp", "sensor", TS)
         obs1 = ObservationRecord(
-            id=uuid7(), entity_pk=pk, field_name="state", value_type="float",
-            value_float=20.0, first_seen=TS, last_seen=TS,
+            id=uuid7(),
+            entity_pk=pk,
+            field_name="state",
+            value_type="float",
+            value_float=20.0,
+            first_seen=TS,
+            last_seen=TS,
         )
         obs2 = ObservationRecord(
-            id=uuid7(), entity_pk=pk, field_name="state", value_type="float",
+            id=uuid7(),
+            entity_pk=pk,
+            field_name="state",
+            value_type="float",
             value_float=21.0,
             first_seen=TS + timedelta(minutes=1),
             last_seen=TS + timedelta(minutes=1),
@@ -156,7 +176,9 @@ class TestDeduplicationLogic:
         )
         await backend.insert_observation(obs)
 
-    async def test_repeated_value_extends_last_seen(self, backend: SQLiteBackend) -> None:
+    async def test_repeated_value_extends_last_seen(
+        self, backend: SQLiteBackend
+    ) -> None:
         pk = await backend.get_or_create_entity("sensor.temp", "sensor", TS)
         t0, t1, t2 = TS, TS + timedelta(minutes=1), TS + timedelta(minutes=2)
 
@@ -165,10 +187,12 @@ class TestDeduplicationLogic:
         await self._record(backend, pk, "state", 20.0, t2)
 
         latest = await backend.get_latest_observation(pk, "state")
-        assert latest.first_seen == t0   # original first_seen preserved
-        assert latest.last_seen == t2    # last_seen updated
+        assert latest.first_seen == t0  # original first_seen preserved
+        assert latest.last_seen == t2  # last_seen updated
 
-    async def test_value_change_opens_new_interval(self, backend: SQLiteBackend) -> None:
+    async def test_value_change_opens_new_interval(
+        self, backend: SQLiteBackend
+    ) -> None:
         # 20 → 21 → 20 must produce 3 rows, not 2
         pk = await backend.get_or_create_entity("sensor.temp", "sensor", TS)
         t0 = TS
@@ -182,7 +206,7 @@ class TestDeduplicationLogic:
         # latest row is the second "20", opened at t2
         latest = await backend.get_latest_observation(pk, "state")
         assert latest.value_float == 20.0
-        assert latest.first_seen == t2   # new interval, not the first one
+        assert latest.first_seen == t2  # new interval, not the first one
 
     async def test_type_change_opens_new_interval(self, backend: SQLiteBackend) -> None:
         pk = await backend.get_or_create_entity("sensor.door", "binary_sensor", TS)
@@ -264,11 +288,10 @@ class TestSchemaMigrations:
         db_path = tmp_path / "future.db"
 
         async with aiosqlite.connect(db_path) as conn:
+            await conn.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
             await conn.execute(
-                "CREATE TABLE schema_version (version INTEGER NOT NULL)"
-            )
-            await conn.execute(
-                "INSERT INTO schema_version (version) VALUES (?)", (_SCHEMA_VERSION + 1,)
+                "INSERT INTO schema_version (version) VALUES (?)",
+                (_SCHEMA_VERSION + 1,),
             )
             await conn.commit()
 
@@ -294,6 +317,7 @@ class TestSchemaMigrations:
             called.append(2)
 
         import custom_components.ha_recorder_ext.storage.sqlite as _mod
+
         original_version = _mod._SCHEMA_VERSION
         original_migrations = dict(_mod._MIGRATIONS)
         try:
@@ -386,9 +410,12 @@ class TestSchemaMigrations:
         await b.close()
 
         import custom_components.ha_recorder_ext.storage.sqlite as _mod
+
         original_version = _mod._SCHEMA_VERSION
         try:
-            _mod._SCHEMA_VERSION = original_version + 1  # bump without registering a migration
+            _mod._SCHEMA_VERSION = (
+                original_version + 1
+            )  # bump without registering a migration
 
             b2 = SQLiteBackend(db_path)
             with pytest.raises(NotImplementedError):
@@ -406,9 +433,15 @@ class TestBatchTransactions:
 
         await b.begin()
         obs = ObservationRecord(
-            id=__import__("custom_components.ha_recorder_ext.storage.uuid7", fromlist=["uuid7"]).uuid7(),
-            entity_pk=pk, field_name="state", value_type="float",
-            value_float=20.0, first_seen=TS, last_seen=TS,
+            id=__import__(
+                "custom_components.ha_recorder_ext.storage.uuid7", fromlist=["uuid7"]
+            ).uuid7(),
+            entity_pk=pk,
+            field_name="state",
+            value_type="float",
+            value_float=20.0,
+            first_seen=TS,
+            last_seen=TS,
         )
         await b.insert_observation(obs)
         # commit not yet called — record exists in the transaction but
@@ -426,9 +459,15 @@ class TestBatchTransactions:
 
         await b.begin()
         from custom_components.ha_recorder_ext.storage.uuid7 import uuid7
+
         obs = ObservationRecord(
-            id=uuid7(), entity_pk=pk, field_name="state",
-            value_type="float", value_float=99.0, first_seen=TS, last_seen=TS,
+            id=uuid7(),
+            entity_pk=pk,
+            field_name="state",
+            value_type="float",
+            value_float=99.0,
+            first_seen=TS,
+            last_seen=TS,
         )
         await b.insert_observation(obs)
         await b.rollback()
@@ -458,7 +497,9 @@ class TestBatchTransactions:
         task = asyncio.create_task(_concurrent_write())
         await asyncio.sleep(0)
         await asyncio.sleep(0)
-        assert not task.done(), "concurrent call must block while the transaction is open"
+        assert not task.done(), (
+            "concurrent call must block while the transaction is open"
+        )
 
         order.append("commit")
         await b.commit()
@@ -477,7 +518,9 @@ class TestCreateBackend:
         expected = tmp_path / DEFAULT_DB_PATH
         assert backend._db_path == expected
 
-    async def test_creates_parent_directory_for_default_path(self, tmp_path: Path) -> None:
+    async def test_creates_parent_directory_for_default_path(
+        self, tmp_path: Path
+    ) -> None:
         # Directory creation happens in SQLiteBackend.initialize(), off the
         # event loop — create_backend() itself only resolves the path now.
         backend = create_backend({"db_type": DB_TYPE_SQLITE}, config_dir=str(tmp_path))
@@ -488,7 +531,9 @@ class TestCreateBackend:
         finally:
             await backend.close()
 
-    async def test_creates_parent_directory_for_nested_custom_path(self, tmp_path: Path) -> None:
+    async def test_creates_parent_directory_for_nested_custom_path(
+        self, tmp_path: Path
+    ) -> None:
         backend = create_backend(
             {"db_type": DB_TYPE_SQLITE, "db_path": "subdir/nested/custom.db"},
             config_dir=str(tmp_path),
@@ -530,10 +575,13 @@ class TestCreateBackend:
         aiomysql_mock.cursors = types.ModuleType("aiomysql.cursors")  # type: ignore[attr-defined]
         with patch.dict(sys.modules, {"aiomysql": aiomysql_mock}):
             from custom_components.ha_recorder_ext.storage.mysql import MySQLBackend
+
             backend = create_backend({"db_type": "mysql"}, config_dir=str(tmp_path))
             assert isinstance(backend, MySQLBackend)
 
-    def test_postgresql_factory_returns_postgresql_backend(self, tmp_path: Path) -> None:
+    def test_postgresql_factory_returns_postgresql_backend(
+        self, tmp_path: Path
+    ) -> None:
         asyncpg_mock = types.ModuleType("asyncpg")
         asyncpg_mock.Pool = object  # type: ignore[attr-defined]
         asyncpg_mock.Connection = object  # type: ignore[attr-defined]
@@ -541,9 +589,17 @@ class TestCreateBackend:
         transaction_mod = types.ModuleType("asyncpg.transaction")
         transaction_mod.Transaction = object  # type: ignore[attr-defined]
         asyncpg_mock.transaction = transaction_mod  # type: ignore[attr-defined]
-        with patch.dict(sys.modules, {"asyncpg": asyncpg_mock, "asyncpg.transaction": transaction_mod}):
-            from custom_components.ha_recorder_ext.storage.postgresql import PostgreSQLBackend
-            backend = create_backend({"db_type": "postgresql"}, config_dir=str(tmp_path))
+        with patch.dict(
+            sys.modules,
+            {"asyncpg": asyncpg_mock, "asyncpg.transaction": transaction_mod},
+        ):
+            from custom_components.ha_recorder_ext.storage.postgresql import (
+                PostgreSQLBackend,
+            )
+
+            backend = create_backend(
+                {"db_type": "postgresql"}, config_dir=str(tmp_path)
+            )
             assert isinstance(backend, PostgreSQLBackend)
 
 
@@ -578,9 +634,7 @@ class TestSQLiteBackendEdgeCases:
     ) -> None:
         db_file = tmp_path / "test.db"
         async with aiosqlite.connect(db_file) as db:
-            await db.execute(
-                "CREATE TABLE schema_version (version INTEGER NOT NULL)"
-            )
+            await db.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
             # Claim a future version that the integration doesn't know about.
             await db.execute("INSERT INTO schema_version VALUES (999)")
             await db.commit()

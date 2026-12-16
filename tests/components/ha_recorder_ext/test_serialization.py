@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 
-import pytest
-
-from custom_components.ha_recorder_ext.storage.serialization import serialize, values_equal
+from custom_components.ha_recorder_ext.storage.serialization import (
+    serialize,
+    values_equal,
+)
 
 
 class TestSerialize:
@@ -45,7 +46,7 @@ class TestSerialize:
         assert serialize("") == {"value_type": "str", "value_str": ""}
 
     def test_datetime_aware(self):
-        dt = datetime(2026, 5, 6, 10, 0, 0, tzinfo=timezone.utc)
+        dt = datetime(2026, 5, 6, 10, 0, 0, tzinfo=UTC)
         result = serialize(dt)
         assert result["value_type"] == "datetime"
         assert "2026-05-06T10:00:00" in result["value_datetime"]

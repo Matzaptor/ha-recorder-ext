@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
+import uuid
 
-import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -27,7 +26,7 @@ from custom_components.ha_recorder_ext.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 
-_TS = datetime(2026, 5, 7, 12, 0, 0, tzinfo=timezone.utc)
+_TS = datetime(2026, 5, 7, 12, 0, 0, tzinfo=UTC)
 
 
 def _make_entry(hass: HomeAssistant, options: dict | None = None) -> MockConfigEntry:

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+import logging
 from time import monotonic
 from typing import Any, ClassVar
 
@@ -60,8 +60,8 @@ def _rle_compress(values: list[tuple[datetime, Any]]) -> list[_Interval]:
 
 def _ensure_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def _collect_field_values(
@@ -167,7 +167,7 @@ class RecorderImporter:
         result: float | None = await recorder.async_add_executor_job(_query)
         if result is None:
             return None
-        return datetime.fromtimestamp(float(result), tz=timezone.utc)
+        return datetime.fromtimestamp(float(result), tz=UTC)
 
     async def _fetch_states(
         self,
@@ -180,21 +180,23 @@ class RecorderImporter:
         Subclass or patch this method in tests to avoid a real recorder dependency.
         """
         try:
-            from homeassistant.components.recorder import get_instance
-            from homeassistant.components.recorder import history as recorder_history
+            from homeassistant.components.recorder import (
+                get_instance,
+                history as recorder_history,
+            )
         except ImportError:
             _LOGGER.error("%s: recorder component is not available", self._LOG_PREFIX)
             return {}
 
         recorder = get_instance(self._hass)
-        return await recorder.async_add_executor_job(  # type: ignore[no-any-return]
+        return await recorder.async_add_executor_job(
             recorder_history.get_significant_states,
             self._hass,
             start,
             end,
             entity_ids,
-            None,   # filters
-            True,   # include_start_time_state
+            None,  # filters
+            True,  # include_start_time_state
             False,  # significant_changes_only
         )
 
@@ -217,7 +219,8 @@ class RecorderImporter:
             entity_ids = await self._fetch_all_entity_ids()
             if not entity_ids:
                 _LOGGER.info(
-                    "%s: no entities found in recorder, nothing to import", self._LOG_PREFIX
+                    "%s: no entities found in recorder, nothing to import",
+                    self._LOG_PREFIX,
                 )
                 return 0
 
@@ -256,14 +259,16 @@ class RecorderImporter:
             )
             return 0
 
-        effective_exclude_attributes = (
-            self._configured_exclude_attributes | set(exclude_attributes or [])
+        effective_exclude_attributes = self._configured_exclude_attributes | set(
+            exclude_attributes or []
         )
 
         if start_time is None:
             start_time = await self._fetch_earliest_state_time()
             if start_time is None:
-                _LOGGER.info("%s: recorder has no states, nothing to import", self._LOG_PREFIX)
+                _LOGGER.info(
+                    "%s: recorder has no states, nothing to import", self._LOG_PREFIX
+                )
                 return 0
 
         _LOGGER.info(
@@ -286,7 +291,9 @@ class RecorderImporter:
                 chunk_end.date(),
             )
             try:
-                states_map = await self._fetch_states(chunk_start, chunk_end, entity_ids)
+                states_map = await self._fetch_states(
+                    chunk_start, chunk_end, entity_ids
+                )
             except Exception:
                 _LOGGER.exception(
                     "%s: failed fetching states for chunk %s → %s",
@@ -304,7 +311,9 @@ class RecorderImporter:
             )
 
             entity_count = len(states_map)
-            for processed, (entity_id, states) in enumerate(states_map.items(), start=1):
+            for processed, (entity_id, states) in enumerate(
+                states_map.items(), start=1
+            ):
                 try:
                     ins, skp = await self._import_entity_states(
                         entity_id, states, effective_exclude_attributes

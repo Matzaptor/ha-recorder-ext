@@ -1,15 +1,15 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
 from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import issue_registry as ir
+import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ha_recorder_ext.const import (
@@ -23,8 +23,8 @@ from custom_components.ha_recorder_ext.const import (
     CONF_QUEUE_MAX_SIZE,
     DB_TYPE_MYSQL,
     DB_TYPE_SQLITE,
-    DOMAIN,
     DEFAULT_FAILED_FLUSH_THRESHOLD,
+    DOMAIN,
     ISSUE_RECORDING_FAILING,
     SERVICE_IMPORT_FROM_EXTERNAL_DB,
     SERVICE_IMPORT_FROM_RECORDER,
@@ -98,15 +98,11 @@ class TestSetupAndUnload:
         assert await hass.config_entries.async_unload(entry.entry_id)
         mock_backend.close.assert_called_once()
 
-    async def test_setup_failure_sets_retry_state(
-        self, hass: HomeAssistant
-    ) -> None:
+    async def test_setup_failure_sets_retry_state(self, hass: HomeAssistant) -> None:
         from homeassistant.config_entries import ConfigEntryState
 
         entry = _make_entry(hass)
-        with patch(
-            "custom_components.ha_recorder_ext.create_backend"
-        ) as mock_factory:
+        with patch("custom_components.ha_recorder_ext.create_backend") as mock_factory:
             mock_backend = AsyncMock()
             mock_backend.initialize.side_effect = OSError("disk full")
             mock_factory.return_value = mock_backend
@@ -133,7 +129,7 @@ class TestGracefulShutdown:
                 entity_id="sensor.test",
                 state="25.0",
                 attributes={},
-                ts=datetime(2026, 5, 6, 10, 0, 0, tzinfo=timezone.utc),
+                ts=datetime(2026, 5, 6, 10, 0, 0, tzinfo=UTC),
             )
         )
 
@@ -172,9 +168,7 @@ class TestEntityFilters:
     async def test_excluded_entity_not_tracked(
         self, hass: HomeAssistant, patched_factory
     ) -> None:
-        entry = _make_entry(
-            hass, **{CONF_EXCLUDE_ENTITIES: ["sensor.noisy_sensor"]}
-        )
+        entry = _make_entry(hass, **{CONF_EXCLUDE_ENTITIES: ["sensor.noisy_sensor"]})
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
 
@@ -269,9 +263,10 @@ class TestQueueBehavior:
             coordinator = entry.runtime_data
             # Fill the queue completely.
             from custom_components.ha_recorder_ext import _StateSnapshot
+
             while not coordinator._queue.full():
                 coordinator._queue.put_nowait(
-                    _StateSnapshot("sensor.x", "1", {}, datetime.now(timezone.utc))
+                    _StateSnapshot("sensor.x", "1", {}, datetime.now(UTC))
                 )
 
             # This state change must not raise despite a full queue.
@@ -329,7 +324,9 @@ class TestImportServices:
         # The first user created on a fresh auth store becomes the owner (and
         # therefore an administrator), so create a throwaway owner first.
         await hass.auth.async_create_user("Owner", group_ids=[GROUP_ID_ADMIN])
-        user = await hass.auth.async_create_user("Regular user", group_ids=[GROUP_ID_USER])
+        user = await hass.auth.async_create_user(
+            "Regular user", group_ids=[GROUP_ID_USER]
+        )
         assert not user.is_admin
         with pytest.raises(Unauthorized):
             await hass.services.async_call(
@@ -593,9 +590,7 @@ class TestImportServices:
 
 
 class TestFlushRollback:
-    async def test_flush_rollback_on_commit_failure(
-        self, hass: HomeAssistant
-    ) -> None:
+    async def test_flush_rollback_on_commit_failure(self, hass: HomeAssistant) -> None:
         """When commit raises, rollback is called and the coordinator stays running."""
         backend = _mock_backend()
         backend.commit.side_effect = OSError("disk full")
@@ -611,8 +606,9 @@ class TestFlushRollback:
 
             coordinator = entry.runtime_data
             from custom_components.ha_recorder_ext import _StateSnapshot
+
             coordinator._queue.put_nowait(
-                _StateSnapshot("sensor.t", "1", {}, datetime.now(timezone.utc))
+                _StateSnapshot("sensor.t", "1", {}, datetime.now(UTC))
             )
             await coordinator._flush()
 
@@ -639,8 +635,9 @@ class TestFlushRollback:
 
             coordinator = entry.runtime_data
             from custom_components.ha_recorder_ext import _StateSnapshot
+
             coordinator._queue.put_nowait(
-                _StateSnapshot("sensor.t", "1", {}, datetime.now(timezone.utc))
+                _StateSnapshot("sensor.t", "1", {}, datetime.now(UTC))
             )
             await coordinator._flush()  # must not raise
 
@@ -669,8 +666,9 @@ class TestFlushRollback:
 
             coordinator = entry.runtime_data
             from custom_components.ha_recorder_ext import _StateSnapshot
+
             coordinator._queue.put_nowait(
-                _StateSnapshot("sensor.t", "1", {}, datetime.now(timezone.utc))
+                _StateSnapshot("sensor.t", "1", {}, datetime.now(UTC))
             )
             await coordinator._flush()  # must not raise
 
@@ -738,7 +736,7 @@ class TestFlushHealth:
 
         for i in range(count):
             coordinator._queue.put_nowait(
-                _StateSnapshot(f"sensor.t{i}", "1", {}, datetime.now(timezone.utc))
+                _StateSnapshot(f"sensor.t{i}", "1", {}, datetime.now(UTC))
             )
         await coordinator._flush()
 
@@ -779,9 +777,7 @@ class TestFlushHealth:
         assert issue.severity == ir.IssueSeverity.ERROR
         assert issue.translation_placeholders == {"error_type": "RuntimeError"}
 
-    async def test_recovery_clears_problem_and_issue(
-        self, hass: HomeAssistant
-    ) -> None:
+    async def test_recovery_clears_problem_and_issue(self, hass: HomeAssistant) -> None:
         backend = _mock_backend()
         backend.get_or_create_entity.side_effect = RuntimeError("boom")
         coordinator = await self._setup(hass, backend)
@@ -868,7 +864,7 @@ class TestFlushHealth:
 
             while not coordinator._queue.full():
                 coordinator._queue.put_nowait(
-                    _StateSnapshot("sensor.x", "1", {}, datetime.now(timezone.utc))
+                    _StateSnapshot("sensor.x", "1", {}, datetime.now(UTC))
                 )
             before = coordinator.dropped_snapshots_total
 
@@ -897,7 +893,6 @@ class TestFlushHealth:
         await coordinator.stop()
 
         assert self._issue(hass) is None
-
 
     async def test_threshold_is_configurable_through_options(
         self, hass: HomeAssistant

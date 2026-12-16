@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from pathlib import Path
 import sys
 import types
+from unittest.mock import patch
 import uuid
-from datetime import datetime, timezone
-from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -14,6 +14,7 @@ from custom_components.ha_recorder_ext.storage.factory import create_backend
 
 try:
     import duckdb as _duckdb_pkg  # noqa: F401
+
     _DUCKDB_AVAILABLE = True
 except ImportError:
     _DUCKDB_AVAILABLE = False
@@ -22,27 +23,27 @@ except ImportError:
 # requirement, since the backend is disabled — see const.py), so this import
 # always succeeds regardless of whether the duckdb package itself is
 # installed; _DUCKDB_AVAILABLE above is what actually gates the tests below.
-from custom_components.ha_recorder_ext.storage.duckdb import DuckDBBackend
-from custom_components.ha_recorder_ext.storage.uuid7 import uuid7
 from custom_components.ha_recorder_ext.const import (
     CONF_DB_HOST,
     CONF_DB_NAME,
     CONF_DB_PASSWORD,
-    CONF_DB_PATH,
     CONF_DB_PORT,
     CONF_DB_TYPE,
     CONF_DB_USERNAME,
-    DB_TYPE_DUCKDB,
     DB_TYPE_MYSQL,
     DB_TYPE_POSTGRESQL,
     DEFAULT_MYSQL_PORT,
     DEFAULT_POSTGRESQL_PORT,
 )
+from custom_components.ha_recorder_ext.storage.duckdb import DuckDBBackend
+from custom_components.ha_recorder_ext.storage.uuid7 import uuid7
 
-TS = datetime(2026, 5, 6, 10, 0, 0, tzinfo=timezone.utc)
+TS = datetime(2026, 5, 6, 10, 0, 0, tzinfo=UTC)
 
 
-def _obs(entity_pk: uuid.UUID, field: str, value_type: str, **kwargs: object) -> ObservationRecord:
+def _obs(
+    entity_pk: uuid.UUID, field: str, value_type: str, **kwargs: object
+) -> ObservationRecord:
     return ObservationRecord(
         id=uuid7(),
         entity_pk=entity_pk,
@@ -57,6 +58,7 @@ def _obs(entity_pk: uuid.UUID, field: str, value_type: str, **kwargs: object) ->
 # ---------------------------------------------------------------------------
 # DuckDB — real tests (embedded, no network)
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.skipif(not _DUCKDB_AVAILABLE, reason="duckdb not installed")
 class TestDuckDBBackend:
@@ -91,7 +93,7 @@ class TestDuckDBBackend:
         obs = _obs(pk, "state", "float", value_float=20.0)
         await backend.insert_observation(obs)
 
-        ts2 = datetime(2026, 5, 6, 11, 0, 0, tzinfo=timezone.utc)
+        ts2 = datetime(2026, 5, 6, 11, 0, 0, tzinfo=UTC)
         await backend.update_last_seen(obs.id, ts2)
 
         latest = await backend.get_latest_observation(pk, "state")
@@ -105,7 +107,9 @@ class TestDuckDBBackend:
         backend = DuckDBBackend(tmp_path / "test.duckdb")
         await backend.close()
 
-    async def test_duckdb_migration_v2_retrofits_missing_indexes(self, tmp_path: Path) -> None:
+    async def test_duckdb_migration_v2_retrofits_missing_indexes(
+        self, tmp_path: Path
+    ) -> None:
         """A database already stamped at schema_version 1 must get the
         observation indexes (re-)created by the v2 migration — a no-op
         safety net on DuckDB, whose CREATE INDEX IF NOT EXISTS was never
@@ -145,12 +149,16 @@ class TestDuckDBBackend:
         }
         assert version == _duckdb_module._SCHEMA_VERSION
 
-    async def test_duckdb_schema_newer_than_integration_raises(self, tmp_path: Path) -> None:
+    async def test_duckdb_schema_newer_than_integration_raises(
+        self, tmp_path: Path
+    ) -> None:
         import duckdb
 
         db_path = tmp_path / "test.duckdb"
         conn = duckdb.connect(str(db_path))
-        conn.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)"
+        )
         conn.execute("INSERT INTO schema_version (version) VALUES (9999)")
         conn.commit()
         conn.close()
@@ -163,6 +171,7 @@ class TestDuckDBBackend:
 # ---------------------------------------------------------------------------
 # MySQL — factory tests (aiomysql mocked)
 # ---------------------------------------------------------------------------
+
 
 class TestMySQLFactory:
     def test_mysql_factory_creates_mysql_backend(self, tmp_path: Path) -> None:
@@ -194,8 +203,11 @@ class TestMySQLFactory:
 # PostgreSQL — factory tests (asyncpg mocked)
 # ---------------------------------------------------------------------------
 
+
 class TestPostgreSQLFactory:
-    def test_postgresql_factory_creates_postgresql_backend(self, tmp_path: Path) -> None:
+    def test_postgresql_factory_creates_postgresql_backend(
+        self, tmp_path: Path
+    ) -> None:
         asyncpg_mock = types.ModuleType("asyncpg")
         asyncpg_mock.Pool = object  # type: ignore[attr-defined]
         asyncpg_mock.Connection = object  # type: ignore[attr-defined]
@@ -204,8 +216,13 @@ class TestPostgreSQLFactory:
         transaction_mod.Transaction = object  # type: ignore[attr-defined]
         asyncpg_mock.transaction = transaction_mod  # type: ignore[attr-defined]
 
-        with patch.dict(sys.modules, {"asyncpg": asyncpg_mock, "asyncpg.transaction": transaction_mod}):
-            from custom_components.ha_recorder_ext.storage.postgresql import PostgreSQLBackend
+        with patch.dict(
+            sys.modules,
+            {"asyncpg": asyncpg_mock, "asyncpg.transaction": transaction_mod},
+        ):
+            from custom_components.ha_recorder_ext.storage.postgresql import (
+                PostgreSQLBackend,
+            )
 
             config = {
                 CONF_DB_TYPE: DB_TYPE_POSTGRESQL,

@@ -17,11 +17,11 @@ class ObservationRecord:
     value_str: str | None = None
     value_int: int | None = None
     value_float: float | None = None
-    value_bool: int | None = None      # 0 or 1; None when not applicable
+    value_bool: int | None = None  # 0 or 1; None when not applicable
     value_datetime: str | None = None  # ISO 8601 UTC
-    value_date: str | None = None      # YYYY-MM-DD
-    value_time: str | None = None      # HH:MM:SS[.ffffff]
-    value_json: str | None = None      # JSON-encoded string
+    value_date: str | None = None  # YYYY-MM-DD
+    value_time: str | None = None  # HH:MM:SS[.ffffff]
+    value_json: str | None = None  # JSON-encoded string
 
 
 class StorageBackend(ABC):
@@ -61,11 +61,11 @@ class StorageBackend(ABC):
     # single DB transaction. Default implementations are no-ops so that callers
     # that skip begin()/commit() still work correctly (each write auto-commits).
 
-    async def begin(self) -> None:
+    async def begin(self) -> None:  # noqa: B027 - optional hook
         """Start an explicit transaction."""
 
-    async def commit(self) -> None:
+    async def commit(self) -> None:  # noqa: B027 - optional hook
         """Commit the current transaction."""
 
-    async def rollback(self) -> None:
+    async def rollback(self) -> None:  # noqa: B027 - optional hook
         """Roll back the current transaction."""
