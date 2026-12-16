@@ -57,19 +57,20 @@ jobs:
 
   # The storage contract tests against real database servers
   backends:
-    name: backends (${{ matrix.image }})
+    name: backends (${{ matrix.server }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - image: mariadb:11
+          - server: mariadb:11
             health: healthcheck.sh --connect --innodb_initialized
-          - image: mysql:8.4
+          - server: mysql:8.4
             health: mysqladmin ping -h 127.0.0.1 -uroot -ptest
     services:
+      # From the ECR Public mirror: Docker Hub rate limits anonymous pulls
       mysql:
-        image: ${{ matrix.image }}
+        image: public.ecr.aws/docker/library/${{ matrix.server }}
         # Throwaway credentials of a container that lives as long as the job
         env:
           MYSQL_ROOT_PASSWORD: test
@@ -79,7 +80,7 @@ jobs:
           --health-cmd "${{ matrix.health }}"
           --health-interval 5s --health-timeout 5s --health-retries 30
       postgres:
-        image: postgres:17-alpine
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_PASSWORD: test
           POSTGRES_DB: rx_test
