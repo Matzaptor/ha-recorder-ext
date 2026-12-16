@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 import uuid
@@ -69,3 +71,12 @@ class StorageBackend(ABC):
 
     async def rollback(self) -> None:  # noqa: B027 - optional hook
         """Roll back the current transaction."""
+
+    @asynccontextmanager
+    async def savepoint(self) -> AsyncIterator[None]:
+        """Contain the failure of a group of writes inside a transaction.
+
+        Needed by engines where one failed statement aborts the whole
+        transaction. Elsewhere only that statement fails, so this does nothing.
+        """
+        yield

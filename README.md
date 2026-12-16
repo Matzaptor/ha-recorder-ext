@@ -185,7 +185,7 @@ The entities only expose attributes that are stable between flushes. Values that
 
 ### Write health
 
-A flush counts as *failed* when nothing was stored: the transaction could not be started or committed, or every observation in the batch failed. A few individually rejected observations (for example one entity whose value the database refuses) do not count as a failed flush; they only increase `failed_snapshots_total`.
+A flush counts as *failed* when nothing was stored: the transaction could not be started or committed, or every observation in the batch failed. A few individually rejected observations (for example one entity whose value the database refuses) do not count as a failed flush; they only increase `failed_snapshots_total`, and the rest of the batch is stored. On PostgreSQL the whole change of the rejected entity is discarded; on SQLite and MySQL the fields written before the refused one are kept.
 
 - **Recording problem** turns on after **Failed flushes before alert** consecutive failed flushes (option, default 3, so about 90 seconds at the default 30 s flush interval) and turns off again on the first successful flush.
 - At the same time a **Repairs** issue (*Settings → System → Repairs*) is raised, and removed automatically once writes succeed again.
@@ -300,8 +300,6 @@ Connection parameters are used only for the duration of the call and are not per
 
 ## Known limitations
 
-- On PostgreSQL, a single rejected value makes the whole flush batch be lost without an error
-  ([#90](https://github.com/Matzaptor/ha-recorder-ext/issues/90)).
 - The import actions read `start_date` and `end_date` as UTC and ignore an explicit offset
   ([#91](https://github.com/Matzaptor/ha-recorder-ext/issues/91)).
 - DuckDB backend is temporarily disabled — it crashes the Python interpreter on shutdown

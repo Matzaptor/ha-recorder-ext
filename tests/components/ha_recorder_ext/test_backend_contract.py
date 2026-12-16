@@ -281,3 +281,24 @@ class TestBackendContract:
             _T0.isoformat(),
             (_T0 + timedelta(minutes=1)).isoformat(),
         )
+
+    async def test_rejected_write_does_not_lose_the_batch(
+        self, hass: HomeAssistant, database: Database
+    ) -> None:
+        # A value the database itself refuses: PostgreSQL has no NUL characters
+        # in text, and neither SQLite nor MySQL fits this integer
+        poison: Any = "a\x00b" if database.kind == "postgresql" else 2**70
+        coordinator = RecorderCoordinator(hass, await database.open(), {})
+
+        await _flush(
+            coordinator,
+            _snapshot("sensor.first", "1", _T0),
+            _snapshot("sensor.bad", "2", _T0, poison=poison),
+            _snapshot("sensor.third", "3", _T0),
+        )
+
+        stored = await _stored_states(database)
+        assert ("sensor.first", "1") in stored
+        assert ("sensor.third", "3") in stored
+        assert coordinator.failed_snapshots_total == 1
+        assert coordinator.consecutive_failed_flushes == 0
