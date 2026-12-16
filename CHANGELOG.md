@@ -15,7 +15,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The code is formatted and linted with ruff and passes strict mypy, and CI checks both.
 - Development now happens on `main`; added a security policy and templates for issues and pull
   requests, and pinned all GitHub Actions to commit SHAs.
-- No change in behavior and no schema change.
+- CI runs the storage contract tests against real MariaDB, MySQL and PostgreSQL servers.
 
 ---
 
