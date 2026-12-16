@@ -9,11 +9,6 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Changed
-
-- The code is formatted and linted with ruff and passes strict mypy; CI checks both. No change in
-  behavior and no schema change.
-
 ---
 
 ## [2.5.4] — 2026-12-16
@@ -21,8 +16,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - Releases now ship `ha_recorder_ext.zip`, which is what gets downloaded on install and update.
-- Added a security policy and templates for issues and pull requests; all GitHub Actions are
-  pinned to commit SHAs. The integration code is the same as in 2.5.3.
+- The code is formatted and linted with ruff and passes strict mypy, and CI checks both.
+- Development now happens on `main`; added a security policy and templates for issues and pull
+  requests, and pinned all GitHub Actions to commit SHAs.
+- No change in behavior and no schema change.
 
 ---
 
@@ -668,14 +665,6 @@ A second import service, `import_from_external_db`, brings in history from an ex
 
 ---
 
-## [Unreleased]
-
----
-
-## [2.5.2] — 2026-11-03
-
----
-
 ## [1.0.0] — 2026-05-07
 
 ### Added
@@ -767,14 +756,33 @@ A second import service, `import_from_external_db`, brings in history from an ex
 - GitHub Actions CI matrix: Python 3.12, 3.13, 3.14
 - 59 automated tests covering config flow, serialization, storage, deduplication, migrations, lifecycle, filters, and graceful shutdown
 
-[Unreleased]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.4...HEAD
+[2.5.4]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.3...v2.5.4
+[2.5.3]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.2...v2.5.3
+[2.5.2]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.1...v2.5.2
+[2.5.1]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.0...v2.5.1
+[2.5.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.4.11...v2.5.0
+[2.4.11]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.4.10...v2.4.11
+[2.4.10]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.4.9...v2.4.10
+[2.4.9]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.4.1...v2.4.9
+[2.4.1]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.4.0...v2.4.1
+[2.4.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.3.1...v2.4.0
+[2.3.1]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.3.0...v2.3.1
+[2.3.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.2.2...v2.3.0
+[2.2.2]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.2.1...v2.2.2
+[2.2.1]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.2.0...v2.2.1
+[2.2.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.1.5...v2.2.0
+[2.1.5]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.1.4...v2.1.5
+[2.1.4]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.1.2...v2.1.4
+[2.1.2]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.1.0...v2.1.2
+[2.1.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v1.2.0...v2.0.0
-[1.2.0]: https://github.com/Matzaptor/ha-logger-ext/compare/v1.1.3...v1.2.0
-[1.1.3]: https://github.com/Matzaptor/ha-logger-ext/compare/v1.1.2...v1.1.3
-[1.1.2]: https://github.com/Matzaptor/ha-logger-ext/compare/v1.1.1...v1.1.2
-[1.1.1]: https://github.com/Matzaptor/ha-logger-ext/compare/v1.1.0...v1.1.1
-[1.1.0]: https://github.com/Matzaptor/ha-logger-ext/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/Matzaptor/ha-logger-ext/compare/v0.3.0...v1.0.0
-[0.3.0]: https://github.com/Matzaptor/ha-logger-ext/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/Matzaptor/ha-logger-ext/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/Matzaptor/ha-logger-ext/releases/tag/v0.1.0
+[1.2.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v1.1.3...v1.2.0
+[1.1.3]: https://github.com/Matzaptor/ha-recorder-ext/compare/v1.1.2...v1.1.3
+[1.1.2]: https://github.com/Matzaptor/ha-recorder-ext/compare/v1.1.1...v1.1.2
+[1.1.1]: https://github.com/Matzaptor/ha-recorder-ext/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v0.3.0...v1.0.0
+[0.3.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/Matzaptor/ha-recorder-ext/releases/tag/v0.1.0

@@ -2,34 +2,19 @@ name: Tests
 
 on:
   push:
-    branches:
-      - master
-      - "dev/**"
-      - "feat/**"
-      - "fix/**"
-      - "refactor/**"
-      - "test/**"
-      - "docs/**"
-      - "chore/**"
-      - "ci/**"
-      - "perf/**"
+    branches: [main]
   pull_request:
-    branches:
-      - master
-      - "dev/**"
-  # Weekly run against the latest releases of the unpinned dependencies, so an
-  # upstream release that breaks the integration is caught even when the
-  # repository itself has not changed.
+  # Weekly, to catch an upstream release that breaks the integration
   schedule:
     - cron: "0 5 * * 1"
+  workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   lint:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,45 +29,28 @@ jobs:
       - run: ruff format --check .
       - run: mypy custom_components/ha_recorder_ext
 
-  test:
+  tests:
+    name: tests (${{ matrix.python-version }})
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      checks: write # for the test report
     strategy:
+      fail-fast: false
       matrix:
         include:
           - python-version: "3.13"
+            experimental: false
           - python-version: "3.14"
             experimental: true
-      fail-fast: false
-    continue-on-error: ${{ matrix.experimental == true }}
-
+    continue-on-error: ${{ matrix.experimental }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-
-      - name: Install dependencies
-        run: pip install -r requirements-test.txt
-
-      - name: Install optional dependencies (best-effort)
+          cache-dependency-path: requirements-*.txt
+      - run: pip install -r requirements-test.txt
+      - name: Install optional dependencies (best effort)
         run: pip install -r requirements-test-optional.txt || true
-
-      - name: Run tests
-        run: pytest tests/ -v --junitxml=test-results-${{ matrix.python-version }}.xml
-
-      - name: Publish test report
-        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
-        if: always()
-        with:
-          name: Test Results (Python ${{ matrix.python-version }})
-          path: test-results-${{ matrix.python-version }}.xml
-          reporter: java-junit
-          fail-on-error: false
+      - run: pytest tests/ -v

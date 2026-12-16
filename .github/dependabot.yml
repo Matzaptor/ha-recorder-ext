@@ -7,11 +7,10 @@ updates:
     commit-message:
       prefix: "chore"
     groups:
+      # The Home Assistant test package pins many of the other dependencies
       python:
         patterns: ["*"]
-  # Keeps the GitHub Actions used by the workflows up to date, including the
-  # SHA-pinned ones in hacs-validate.yml (Dependabot rewrites the SHA and the
-  # trailing version comment together).
+  # Updates the SHA and the version comment of the pinned actions together
   - package-ecosystem: github-actions
     directory: /
     schedule:

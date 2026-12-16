@@ -294,7 +294,7 @@ Before proposing a commit, summarize:
 - why it changed
 - how it was tested
 
-Never push directly to protected branches (`dev/*`, `qa/*`, `uat/*`, `staging/*`, `prod/*`, `master`). Work on a `feat/*`, `fix/*`, or equivalent branch and open a pull request against `dev/main`.
+Never push directly to `main`. Work on a `feat/*`, `fix/*`, or equivalent branch and open a pull request against `main`; pull requests are squash merged.
 
 ## Development workflow
 
