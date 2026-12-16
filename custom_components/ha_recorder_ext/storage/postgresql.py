@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-import logging
-import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+import logging
 from typing import Any
+import uuid
 
 import asyncpg
 
@@ -133,8 +133,8 @@ def _from_blob(b: bytes) -> uuid.UUID:
 
 def _fmt(dt: datetime) -> str:
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc).isoformat()
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC).isoformat()
 
 
 class PostgreSQLBackend(StorageBackend):
@@ -212,37 +212,41 @@ class PostgreSQLBackend(StorageBackend):
 
     async def _apply_migrations(self) -> None:
         assert self._pool is not None
-        async with self._pool.acquire() as conn:
-            async with conn.transaction():
-                await conn.execute(_SQL_CREATE_SCHEMA_VERSION)
-                row = await conn.fetchrow(_SQL_SELECT_SCHEMA_VERSION)
-                current: int = row["version"] if row else 0
+        async with self._pool.acquire() as conn, conn.transaction():
+            await conn.execute(_SQL_CREATE_SCHEMA_VERSION)
+            row = await conn.fetchrow(_SQL_SELECT_SCHEMA_VERSION)
+            current: int = row["version"] if row else 0
 
-                if current == 0:
-                    _LOGGER.debug("Initializing fresh PostgreSQL schema (version %d)", _SCHEMA_VERSION)
-                    await conn.execute(_SQL_CREATE_ENTITIES)
-                    await conn.execute(_SQL_CREATE_OBSERVATIONS)
-                    for sql in _SQL_CREATE_INDEXES:
-                        await conn.execute(sql)
-                    await conn.execute(_SQL_INSERT_SCHEMA_VERSION, _SCHEMA_VERSION)
-                    return
+            if current == 0:
+                _LOGGER.debug(
+                    "Initializing fresh PostgreSQL schema (version %d)",
+                    _SCHEMA_VERSION,
+                )
+                await conn.execute(_SQL_CREATE_ENTITIES)
+                await conn.execute(_SQL_CREATE_OBSERVATIONS)
+                for sql in _SQL_CREATE_INDEXES:
+                    await conn.execute(sql)
+                await conn.execute(_SQL_INSERT_SCHEMA_VERSION, _SCHEMA_VERSION)
+                return
 
-                if current == _SCHEMA_VERSION:
-                    return
+            if current == _SCHEMA_VERSION:
+                return
 
-                if current > _SCHEMA_VERSION:
+            if current > _SCHEMA_VERSION:
+                raise RuntimeError(
+                    f"Database schema version {current} is newer than integration "
+                    f"schema version {_SCHEMA_VERSION}. Please update the integration."
+                )
+
+            for target in range(current + 1, _SCHEMA_VERSION + 1):
+                _LOGGER.info("Migrating PostgreSQL schema to version %d", target)
+                migrate = _MIGRATIONS.get(target)
+                if migrate is None:
                     raise RuntimeError(
-                        f"Database schema version {current} is newer than integration "
-                        f"schema version {_SCHEMA_VERSION}. Please update the integration."
+                        f"No migration defined for schema version {target}."
                     )
-
-                for target in range(current + 1, _SCHEMA_VERSION + 1):
-                    _LOGGER.info("Migrating PostgreSQL schema to version %d", target)
-                    migrate = _MIGRATIONS.get(target)
-                    if migrate is None:
-                        raise RuntimeError(f"No migration defined for schema version {target}.")
-                    await migrate(conn)
-                await conn.execute(_SQL_UPDATE_SCHEMA_VERSION, _SCHEMA_VERSION)
+                await migrate(conn)
+            await conn.execute(_SQL_UPDATE_SCHEMA_VERSION, _SCHEMA_VERSION)
 
     async def begin(self) -> None:
         assert self._pool is not None
@@ -330,7 +334,9 @@ class PostgreSQLBackend(StorageBackend):
             async with self._pool.acquire() as conn:
                 return await conn.fetchrow(sql, *args)
 
-    async def get_or_create_entity(self, entity_id: str, domain: str, ts: datetime) -> uuid.UUID:
+    async def get_or_create_entity(
+        self, entity_id: str, domain: str, ts: datetime
+    ) -> uuid.UUID:
         ts_str = _fmt(ts)
         row = await self._fetchrow(_SQL_SELECT_ENTITY, entity_id)
         if row is not None:
@@ -339,23 +345,40 @@ class PostgreSQLBackend(StorageBackend):
             return pk
 
         from .uuid7 import uuid7
+
         pk = uuid7()
-        await self._execute(_SQL_INSERT_ENTITY, _to_blob(pk), entity_id, domain, ts_str, ts_str)
+        await self._execute(
+            _SQL_INSERT_ENTITY, _to_blob(pk), entity_id, domain, ts_str, ts_str
+        )
         row = await self._fetchrow(_SQL_SELECT_ENTITY, entity_id)
         assert row is not None
         return _from_blob(bytes(row["id"]))
 
-    async def get_latest_observation(self, entity_pk: uuid.UUID, field_name: str) -> ObservationRecord | None:
-        row = await self._fetchrow(_SQL_SELECT_LATEST_OBS, _to_blob(entity_pk), field_name)
+    async def get_latest_observation(
+        self, entity_pk: uuid.UUID, field_name: str
+    ) -> ObservationRecord | None:
+        row = await self._fetchrow(
+            _SQL_SELECT_LATEST_OBS, _to_blob(entity_pk), field_name
+        )
         return _row_to_record(row) if row is not None else None
 
     async def insert_observation(self, obs: ObservationRecord) -> None:
         await self._execute(
             _SQL_INSERT_OBS,
-            _to_blob(obs.id), _to_blob(obs.entity_pk), obs.field_name, obs.value_type,
-            obs.value_str, obs.value_int, obs.value_float, obs.value_bool,
-            obs.value_datetime, obs.value_date, obs.value_time, obs.value_json,
-            _fmt(obs.first_seen), _fmt(obs.last_seen),
+            _to_blob(obs.id),
+            _to_blob(obs.entity_pk),
+            obs.field_name,
+            obs.value_type,
+            obs.value_str,
+            obs.value_int,
+            obs.value_float,
+            obs.value_bool,
+            obs.value_datetime,
+            obs.value_date,
+            obs.value_time,
+            obs.value_json,
+            _fmt(obs.first_seen),
+            _fmt(obs.last_seen),
         )
 
     async def update_last_seen(self, obs_id: uuid.UUID, ts: datetime) -> None:
@@ -369,7 +392,11 @@ class PostgreSQLBackend(StorageBackend):
         end: datetime,
     ) -> bool:
         row = await self._fetchrow(
-            _SQL_HAS_OBS_IN_RANGE, _to_blob(entity_pk), field_name, _fmt(end), _fmt(start)
+            _SQL_HAS_OBS_IN_RANGE,
+            _to_blob(entity_pk),
+            field_name,
+            _fmt(end),
+            _fmt(start),
         )
         return row is not None
 

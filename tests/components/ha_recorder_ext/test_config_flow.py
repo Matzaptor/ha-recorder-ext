@@ -1,17 +1,15 @@
 from __future__ import annotations
 
-import uuid
 from unittest.mock import AsyncMock, patch
+import uuid
 
-import pytest
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
+import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ha_recorder_ext.const import (
-    CONF_FAILED_FLUSH_THRESHOLD,
-    DEFAULT_FAILED_FLUSH_THRESHOLD,
     CONF_DB_HOST,
     CONF_DB_NAME,
     CONF_DB_PASSWORD,
@@ -22,6 +20,7 @@ from custom_components.ha_recorder_ext.const import (
     CONF_EXCLUDE_ATTRIBUTES,
     CONF_EXCLUDE_DOMAINS,
     CONF_EXCLUDE_ENTITIES,
+    CONF_FAILED_FLUSH_THRESHOLD,
     CONF_FLUSH_INTERVAL,
     CONF_QUEUE_MAX_SIZE,
     DB_TYPE_DUCKDB,
@@ -30,6 +29,7 @@ from custom_components.ha_recorder_ext.const import (
     DB_TYPE_SQLITE,
     DEFAULT_DB_PATH,
     DEFAULT_DUCKDB_PATH,
+    DEFAULT_FAILED_FLUSH_THRESHOLD,
     DEFAULT_FLUSH_INTERVAL,
     DEFAULT_MYSQL_PORT,
     DEFAULT_POSTGRESQL_PORT,
@@ -37,12 +37,14 @@ from custom_components.ha_recorder_ext.const import (
     DOMAIN,
 )
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _entry_with_options(hass: HomeAssistant, options: dict | None = None) -> MockConfigEntry:
+
+def _entry_with_options(
+    hass: HomeAssistant, options: dict | None = None
+) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN,
         data={
@@ -61,6 +63,7 @@ def _entry_with_options(hass: HomeAssistant, options: dict | None = None) -> Moc
 # ---------------------------------------------------------------------------
 # Config flow — step 1 (user: DB type selection)
 # ---------------------------------------------------------------------------
+
 
 async def test_user_step_shows_form(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_init(
@@ -126,6 +129,7 @@ async def test_postgresql_step_user_routes_to_server(hass: HomeAssistant) -> Non
 # ---------------------------------------------------------------------------
 # Config flow — SQLite (embedded) full flow
 # ---------------------------------------------------------------------------
+
 
 async def test_creates_entry_with_sqlite_defaults(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_init(
@@ -199,6 +203,7 @@ async def test_list_fields_stored_as_list(hass: HomeAssistant) -> None:
 # Config flow — DuckDB (embedded) full flow
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.skip(
     reason="DuckDB backend temporarily disabled pending Python 3.14 "
     "compatibility fix; see custom_components/ha_recorder_ext/storage/factory.py"
@@ -227,6 +232,7 @@ async def test_duckdb_creates_entry_with_default_path(hass: HomeAssistant) -> No
 # ---------------------------------------------------------------------------
 # Config flow — MySQL (server) full flow
 # ---------------------------------------------------------------------------
+
 
 async def test_mysql_creates_entry_with_server_params(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_init(
@@ -290,6 +296,7 @@ async def test_server_step_shows_error_on_db_failure(hass: HomeAssistant) -> Non
 # Config flow — PostgreSQL (server) full flow
 # ---------------------------------------------------------------------------
 
+
 async def test_postgresql_creates_entry_with_server_params(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
@@ -324,6 +331,7 @@ async def test_postgresql_creates_entry_with_server_params(hass: HomeAssistant) 
 # ---------------------------------------------------------------------------
 # Config flow — DB validation (exception-translations)
 # ---------------------------------------------------------------------------
+
 
 async def test_user_step_shows_error_on_db_failure(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_init(
@@ -368,6 +376,7 @@ async def test_user_step_creates_entry_after_db_success(hass: HomeAssistant) -> 
 # ---------------------------------------------------------------------------
 # Options flow
 # ---------------------------------------------------------------------------
+
 
 async def test_options_flow_shows_form(hass: HomeAssistant) -> None:
     entry = _entry_with_options(hass)
@@ -559,15 +568,19 @@ async def test_options_filter_overrides_data_filter(hass: HomeAssistant) -> None
 # Options flow — range validation
 # ---------------------------------------------------------------------------
 
+
 async def test_options_flow_rejects_flush_interval_below_minimum(
     hass: HomeAssistant,
 ) -> None:
     entry = _entry_with_options(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    with pytest.raises(Exception):
+    with pytest.raises(InvalidData):
         await hass.config_entries.options.async_configure(
             result["flow_id"],
-            user_input={CONF_FLUSH_INTERVAL: 1, CONF_QUEUE_MAX_SIZE: DEFAULT_QUEUE_MAX_SIZE},
+            user_input={
+                CONF_FLUSH_INTERVAL: 1,
+                CONF_QUEUE_MAX_SIZE: DEFAULT_QUEUE_MAX_SIZE,
+            },
         )
 
 
@@ -576,10 +589,13 @@ async def test_options_flow_rejects_queue_size_above_maximum(
 ) -> None:
     entry = _entry_with_options(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    with pytest.raises(Exception):
+    with pytest.raises(InvalidData):
         await hass.config_entries.options.async_configure(
             result["flow_id"],
-            user_input={CONF_FLUSH_INTERVAL: DEFAULT_FLUSH_INTERVAL, CONF_QUEUE_MAX_SIZE: 999_999},
+            user_input={
+                CONF_FLUSH_INTERVAL: DEFAULT_FLUSH_INTERVAL,
+                CONF_QUEUE_MAX_SIZE: 999_999,
+            },
         )
 
 
@@ -828,7 +844,7 @@ async def test_options_flow_rejects_failed_flush_threshold_out_of_range(
 ) -> None:
     entry = _entry_with_options(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    with pytest.raises(Exception):
+    with pytest.raises(InvalidData):
         await hass.config_entries.options.async_configure(
             result["flow_id"],
             user_input={CONF_FAILED_FLUSH_THRESHOLD: value},

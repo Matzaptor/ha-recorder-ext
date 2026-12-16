@@ -18,11 +18,44 @@ strict = true
 warn_unused_configs = true
 warn_redundant_casts = true
 warn_unused_ignores = true
-# Home Assistant stubs are incomplete; ignore missing imports from HA internals.
+# The database drivers ship no type information.
 [[tool.mypy.overrides]]
-module = ["homeassistant.*", "pytest_homeassistant_custom_component.*"]
+module = ["aiomysql.*", "asyncpg.*", "duckdb.*"]
 ignore_missing_imports = true
+
+# Home Assistant re-exports helpers without declaring them in __all__.
+[[tool.mypy.overrides]]
+module = ["homeassistant.*"]
+implicit_reexport = true
+
+# Home Assistant swaps the schema library behind voluptuous between releases, so
+# its types disagree with the ones in Home Assistant signatures.
+[[tool.mypy.overrides]]
+module = ["voluptuous.*"]
+follow_imports = "skip"
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["custom_components*"]
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "E", "F", "I", "RUF", "SIM", "UP", "W"]
+ignore = [
+  "E501", # the formatter handles line length
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+  "ASYNC109", # fakes mirror the driver signatures
+  "RUF059", # tests unpack only the values they assert on
+  "SIM117", # nested patches read better one per line
+]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+known-first-party = ["custom_components", "tests"]
+combine-as-imports = true
+split-on-trailing-comma = false

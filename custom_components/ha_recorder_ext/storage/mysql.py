@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-import logging
-import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+import logging
 from typing import Any
+import uuid
 
 import aiomysql
 
@@ -120,7 +120,9 @@ INSERT INTO observations (
 ) VALUES (UNHEX(%s), UNHEX(%s), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 """
 
-_SQL_UPDATE_OBS_LAST_SEEN = "UPDATE observations SET last_seen = %s WHERE id = UNHEX(%s)"
+_SQL_UPDATE_OBS_LAST_SEEN = (
+    "UPDATE observations SET last_seen = %s WHERE id = UNHEX(%s)"
+)
 
 _SQL_HAS_OBS_IN_RANGE = """
 SELECT 1 FROM observations
@@ -184,8 +186,8 @@ def _from_blob(b: bytes) -> uuid.UUID:
 
 def _fmt(dt: datetime) -> str:
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc).isoformat()
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC).isoformat()
 
 
 class MySQLBackend(StorageBackend):
@@ -274,49 +276,46 @@ class MySQLBackend(StorageBackend):
     async def _apply_migrations(self) -> None:
         assert self._pool is not None
 
-        async with self._pool.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(_SQL_CREATE_SCHEMA_VERSION)
-                await cur.execute(_SQL_SELECT_SCHEMA_VERSION)
-                row = await cur.fetchone()
-                current: int = row[0] if row else 0
+        async with self._pool.acquire() as conn, conn.cursor() as cur:
+            await cur.execute(_SQL_CREATE_SCHEMA_VERSION)
+            await cur.execute(_SQL_SELECT_SCHEMA_VERSION)
+            row = await cur.fetchone()
+            current: int = row[0] if row else 0
 
-                if current == 0:
-                    _LOGGER.debug(
-                        "Initializing fresh MySQL schema (version %d)", _SCHEMA_VERSION
-                    )
-                    await cur.execute(_SQL_CREATE_ENTITIES)
-                    await cur.execute(_SQL_CREATE_OBSERVATIONS)
-                    await _ensure_indexes(cur)
-                    await cur.execute(_SQL_INSERT_SCHEMA_VERSION, (_SCHEMA_VERSION,))
-                    await conn.commit()
-                    return
+            if current == 0:
+                _LOGGER.debug(
+                    "Initializing fresh MySQL schema (version %d)", _SCHEMA_VERSION
+                )
+                await cur.execute(_SQL_CREATE_ENTITIES)
+                await cur.execute(_SQL_CREATE_OBSERVATIONS)
+                await _ensure_indexes(cur)
+                await cur.execute(_SQL_INSERT_SCHEMA_VERSION, (_SCHEMA_VERSION,))
+                await conn.commit()
+                return
 
-                if current == _SCHEMA_VERSION:
-                    return
+            if current == _SCHEMA_VERSION:
+                return
 
-                if current > _SCHEMA_VERSION:
-                    raise RuntimeError(
-                        f"Database schema version {current} is newer than integration "
-                        f"schema version {_SCHEMA_VERSION}. Please update the integration."
-                    )
+            if current > _SCHEMA_VERSION:
+                raise RuntimeError(
+                    f"Database schema version {current} is newer than integration "
+                    f"schema version {_SCHEMA_VERSION}. Please update the integration."
+                )
 
-                try:
-                    for target in range(current + 1, _SCHEMA_VERSION + 1):
-                        _LOGGER.info(
-                            "Migrating MySQL schema to version %d", target
+            try:
+                for target in range(current + 1, _SCHEMA_VERSION + 1):
+                    _LOGGER.info("Migrating MySQL schema to version %d", target)
+                    migrate = _MIGRATIONS.get(target)
+                    if migrate is None:
+                        raise NotImplementedError(
+                            f"No migration defined for schema version {target}."
                         )
-                        migrate = _MIGRATIONS.get(target)
-                        if migrate is None:
-                            raise NotImplementedError(
-                                f"No migration defined for schema version {target}."
-                            )
-                        await migrate(conn)
-                    await cur.execute(_SQL_UPDATE_SCHEMA_VERSION, (_SCHEMA_VERSION,))
-                    await conn.commit()
-                except Exception:
-                    await conn.rollback()
-                    raise
+                    await migrate(conn)
+                await cur.execute(_SQL_UPDATE_SCHEMA_VERSION, (_SCHEMA_VERSION,))
+                await conn.commit()
+            except Exception:
+                await conn.rollback()
+                raise
 
     # ------------------------------------------------------------------
     # Transaction control
@@ -419,7 +418,7 @@ class MySQLBackend(StorageBackend):
                 f"did not complete within {_QUERY_TIMEOUT_SECONDS}s"
             ) from err
 
-    async def _execute(self, sql: str, params: tuple | None = None) -> None:
+    async def _execute(self, sql: str, params: tuple[Any, ...] | None = None) -> None:
         """Execute a statement on the active connection (transaction mode) or acquire a temporary one.
 
         No caller uses the cursor afterwards, so unlike a select this doesn't
@@ -445,21 +444,23 @@ class MySQLBackend(StorageBackend):
                 self._pool.release(conn)
 
     async def _fetchone(
-        self, sql: str, params: tuple | None = None
-    ) -> tuple | None:
+        self, sql: str, params: tuple[Any, ...] | None = None
+    ) -> tuple[Any, ...] | None:
         async with self._serialize():
             if self._in_transaction:
                 conn = self._active_conn()
                 async with conn.cursor() as cur:
                     await self._with_timeout(cur.execute(sql, params or ()))
-                    return await cur.fetchone()
+                    row: tuple[Any, ...] | None = await cur.fetchone()
+                    return row
 
             assert self._pool is not None
             conn = await self._acquire()
             try:
                 async with conn.cursor() as cur:
                     await self._with_timeout(cur.execute(sql, params or ()))
-                    return await cur.fetchone()
+                    row = await cur.fetchone()
+                    return row
             finally:
                 self._pool.release(conn)
 
@@ -479,6 +480,7 @@ class MySQLBackend(StorageBackend):
             return pk
 
         from .uuid7 import uuid7
+
         pk = uuid7()
         await self._execute(
             _SQL_INSERT_ENTITY,
@@ -523,9 +525,7 @@ class MySQLBackend(StorageBackend):
         )
 
     async def update_last_seen(self, obs_id: uuid.UUID, ts: datetime) -> None:
-        await self._execute(
-            _SQL_UPDATE_OBS_LAST_SEEN, (_fmt(ts), _uuid_param(obs_id))
-        )
+        await self._execute(_SQL_UPDATE_OBS_LAST_SEEN, (_fmt(ts), _uuid_param(obs_id)))
 
     async def has_observations_in_range(
         self,
@@ -541,7 +541,7 @@ class MySQLBackend(StorageBackend):
         return row is not None
 
 
-def _row_to_record(row: tuple) -> ObservationRecord:
+def _row_to_record(row: tuple[Any, ...]) -> ObservationRecord:
     return ObservationRecord(
         id=_from_blob(bytes(row[0])),
         entity_pk=_from_blob(bytes(row[1])),

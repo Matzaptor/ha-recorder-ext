@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 import json
 import logging
-import re
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import re
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -23,10 +23,10 @@ from custom_components.ha_recorder_ext.importer import (
 )
 from custom_components.ha_recorder_ext.storage.sqlite import SQLiteBackend
 
-TS0 = datetime(2022, 1, 1, 0, 0, tzinfo=timezone.utc)
-TS1 = datetime(2022, 1, 1, 1, 0, tzinfo=timezone.utc)
-TS2 = datetime(2022, 1, 1, 2, 0, tzinfo=timezone.utc)
-TS3 = datetime(2022, 1, 1, 3, 0, tzinfo=timezone.utc)
+TS0 = datetime(2022, 1, 1, 0, 0, tzinfo=UTC)
+TS1 = datetime(2022, 1, 1, 1, 0, tzinfo=UTC)
+TS2 = datetime(2022, 1, 1, 2, 0, tzinfo=UTC)
+TS3 = datetime(2022, 1, 1, 3, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -37,7 +37,9 @@ async def backend(tmp_path: Path) -> SQLiteBackend:
     await b.close()
 
 
-def _state(entity_id: str, state: str, ts: datetime, attrs: dict | None = None) -> MagicMock:
+def _state(
+    entity_id: str, state: str, ts: datetime, attrs: dict | None = None
+) -> MagicMock:
     s = MagicMock()
     s.entity_id = entity_id
     s.state = state
@@ -105,7 +107,9 @@ class TestCollectFieldValues:
         assert fields["state"] == [(TS0, "20")]
 
     def test_attributes_extracted(self) -> None:
-        states = [_state("sensor.t", "20", TS0, attrs={"unit": "°C", "friendly_name": "Temp"})]
+        states = [
+            _state("sensor.t", "20", TS0, attrs={"unit": "°C", "friendly_name": "Temp"})
+        ]
         fields = _collect_field_values(states)
         assert "unit" in fields
         assert fields["unit"] == [(TS0, "°C")]
@@ -119,8 +123,12 @@ class TestCollectFieldValues:
         assert fields["state"] == [(TS0, "20"), (TS1, "21")]
 
     def test_excluded_attributes_are_dropped(self) -> None:
-        states = [_state("sensor.t", "20", TS0, attrs={"unit": "°C", "battery_level": 90})]
-        fields = _collect_field_values(states, exclude_attributes=frozenset({"battery_level"}))
+        states = [
+            _state("sensor.t", "20", TS0, attrs={"unit": "°C", "battery_level": 90})
+        ]
+        fields = _collect_field_values(
+            states, exclude_attributes=frozenset({"battery_level"})
+        )
         assert "unit" in fields
         assert "battery_level" not in fields
         assert "state" in fields
@@ -154,7 +162,9 @@ class _FakeImporter(RecorderImporter):
         )
         self._states_map = states_map
         self._earliest = earliest
-        self._all_entity_ids = all_entity_ids if all_entity_ids is not None else list(states_map)
+        self._all_entity_ids = (
+            all_entity_ids if all_entity_ids is not None else list(states_map)
+        )
 
     async def _fetch_states(
         self,
@@ -212,7 +222,9 @@ class _FakeExternalImporter(ExternalRecorderImporter):
         )
         self._states_map = states_map
         self._earliest = earliest
-        self._all_entity_ids = all_entity_ids if all_entity_ids is not None else list(states_map)
+        self._all_entity_ids = (
+            all_entity_ids if all_entity_ids is not None else list(states_map)
+        )
 
     async def _fetch_states(
         self,
@@ -364,7 +376,9 @@ class TestRecorderImporterChunking:
 
 
 class TestRecorderImporter:
-    async def test_inserts_intervals_on_first_import(self, backend: SQLiteBackend) -> None:
+    async def test_inserts_intervals_on_first_import(
+        self, backend: SQLiteBackend
+    ) -> None:
         states = [
             _state("sensor.temp", "20", TS0),
             _state("sensor.temp", "20", TS1),  # same → extends interval
@@ -387,7 +401,9 @@ class TestRecorderImporter:
         second = await importer.run(TS0, TS1)
         assert second == 0
 
-    async def test_resumability_after_partial_import(self, backend: SQLiteBackend) -> None:
+    async def test_resumability_after_partial_import(
+        self, backend: SQLiteBackend
+    ) -> None:
         # Simulate: first run imports TS0-TS1, second run extends to TS3
         states_first = [_state("sensor.temp", "20", TS0)]
         states_second = [
@@ -404,7 +420,9 @@ class TestRecorderImporter:
         # TS0 interval is covered; TS2 interval is new
         assert inserted == 1
 
-    async def test_import_handles_multiple_entities(self, backend: SQLiteBackend) -> None:
+    async def test_import_handles_multiple_entities(
+        self, backend: SQLiteBackend
+    ) -> None:
         states_map = {
             "sensor.temp": [_state("sensor.temp", "20", TS0)],
             "sensor.humidity": [_state("sensor.humidity", "60", TS0)],
@@ -414,7 +432,9 @@ class TestRecorderImporter:
         inserted = await importer.run(TS0, TS1)
         assert inserted == 2
 
-    async def test_import_attributes_tracked_separately(self, backend: SQLiteBackend) -> None:
+    async def test_import_attributes_tracked_separately(
+        self, backend: SQLiteBackend
+    ) -> None:
         states = [
             _state("sensor.temp", "20", TS0, attrs={"unit": "°C"}),
             _state("sensor.temp", "21", TS1, attrs={"unit": "°C"}),
@@ -425,13 +445,17 @@ class TestRecorderImporter:
         # "state" field: 20→21 = 2 intervals; "unit" field: °C→°C = 1 interval
         assert inserted == 3
 
-    async def test_empty_states_map_inserts_nothing(self, backend: SQLiteBackend) -> None:
+    async def test_empty_states_map_inserts_nothing(
+        self, backend: SQLiteBackend
+    ) -> None:
         hass = MagicMock()
         importer = _FakeImporter(hass, backend, {})
         inserted = await importer.run(TS0, TS1)
         assert inserted == 0
 
-    async def test_none_entity_ids_fetches_all_from_recorder(self, backend: SQLiteBackend) -> None:
+    async def test_none_entity_ids_fetches_all_from_recorder(
+        self, backend: SQLiteBackend
+    ) -> None:
         states = [_state("sensor.temp", "20", TS0)]
         hass = MagicMock()
         importer = _FakeImporter(hass, backend, {"sensor.temp": states}, earliest=TS0)
@@ -603,14 +627,14 @@ class TestRecorderImporter:
             {"sensor.temp": states},
             configured_exclude_attributes=frozenset({"battery_level"}),
         )
-        inserted = await importer.run(
-            TS0, TS1, exclude_attributes=["signal_strength"]
-        )
+        inserted = await importer.run(TS0, TS1, exclude_attributes=["signal_strength"])
         # Only "state" and "unit" survive: "battery_level" is excluded by
         # config, "signal_strength" by the per-call list.
         assert inserted == 2
 
-    async def test_none_start_uses_earliest_recorder_state(self, backend: SQLiteBackend) -> None:
+    async def test_none_start_uses_earliest_recorder_state(
+        self, backend: SQLiteBackend
+    ) -> None:
         states = [_state("sensor.temp", "20", TS0)]
         hass = MagicMock()
         importer = _FakeImporter(hass, backend, {"sensor.temp": states}, earliest=TS0)
@@ -637,7 +661,9 @@ class TestHasObservationsInRange:
         result = await backend.has_observations_in_range(pk, "state", TS0, TS2)
         assert result is False
 
-    async def test_returns_true_when_interval_overlaps(self, backend: SQLiteBackend) -> None:
+    async def test_returns_true_when_interval_overlaps(
+        self, backend: SQLiteBackend
+    ) -> None:
         states = [_state("sensor.t", "20", TS0), _state("sensor.t", "20", TS2)]
         hass = MagicMock()
         importer = _FakeImporter(hass, backend, {"sensor.t": states})
@@ -819,7 +845,9 @@ class TestImporterLogging:
         self, backend: SQLiteBackend, caplog: pytest.LogCaptureFixture
     ) -> None:
         hass = MagicMock()
-        importer = _FailingFetchImporter(hass, backend, {}, all_entity_ids=["sensor.temp"])
+        importer = _FailingFetchImporter(
+            hass, backend, {}, all_entity_ids=["sensor.temp"]
+        )
         with caplog.at_level(logging.ERROR, logger=_IMPORTER_LOGGER):
             with pytest.raises(RuntimeError):
                 await importer.run(TS0, TS1, entity_ids=["sensor.temp"])
@@ -869,12 +897,14 @@ class TestImporterLogging:
         # interval, crossing the 30s heartbeat threshold exactly once.
         # Patched as the name imported into importer.py (not the global
         # `time` module), so this doesn't touch asyncio's own clock calls.
-        with patch(
-            "custom_components.ha_recorder_ext.importer.monotonic",
-            side_effect=[0.0, 5.0, 35.0, 36.0],
+        with (
+            patch(
+                "custom_components.ha_recorder_ext.importer.monotonic",
+                side_effect=[0.0, 5.0, 35.0, 36.0],
+            ),
+            caplog.at_level(logging.INFO, logger=_IMPORTER_LOGGER),
         ):
-            with caplog.at_level(logging.INFO, logger=_IMPORTER_LOGGER):
-                await importer.run(TS0, TS3)
+            await importer.run(TS0, TS3)
 
         assert "still processing, 2 intervals so far" in caplog.text
         assert caplog.text.count("still processing") == 1
@@ -902,12 +932,14 @@ class TestImporterLogging:
         await importer.run(TS0, TS3)
         caplog.clear()
 
-        with patch(
-            "custom_components.ha_recorder_ext.importer.monotonic",
-            side_effect=[0.0, 5.0, 35.0, 36.0],
+        with (
+            patch(
+                "custom_components.ha_recorder_ext.importer.monotonic",
+                side_effect=[0.0, 5.0, 35.0, 36.0],
+            ),
+            caplog.at_level(logging.INFO, logger=_IMPORTER_LOGGER),
         ):
-            with caplog.at_level(logging.INFO, logger=_IMPORTER_LOGGER):
-                await importer.run(TS0, TS3)
+            await importer.run(TS0, TS3)
 
         assert "still processing, 2 intervals so far" in caplog.text
         assert "0 inserted, 2 skipped" in caplog.text
@@ -965,7 +997,9 @@ async def _create_external_recorder_db(
 
 
 class TestExternalRecorderImporter:
-    async def test_seam_methods_delegate_to_reader(self, backend: SQLiteBackend) -> None:
+    async def test_seam_methods_delegate_to_reader(
+        self, backend: SQLiteBackend
+    ) -> None:
         reader = MagicMock()
         reader.fetch_all_entity_ids = AsyncMock(return_value=["sensor.a"])
         reader.fetch_earliest_state_time = AsyncMock(return_value=TS0)
@@ -1022,7 +1056,9 @@ class TestExternalRecorderImporter:
         reader2 = SQLiteExternalRecorderReader(recorder_db)
         await reader2.connect()
         try:
-            second = await ExternalRecorderImporter(hass, backend, reader2).run(TS0, TS1)
+            second = await ExternalRecorderImporter(hass, backend, reader2).run(
+                TS0, TS1
+            )
         finally:
             await reader2.close()
 

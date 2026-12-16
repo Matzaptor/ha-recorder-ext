@@ -38,8 +38,8 @@ CONF_EXCLUDE_ATTRIBUTES = "exclude_attributes"
 CONF_FLUSH_INTERVAL = "flush_interval"
 CONF_QUEUE_MAX_SIZE = "queue_max_size"
 
-DEFAULT_FLUSH_INTERVAL = 30       # seconds
-DEFAULT_QUEUE_MAX_SIZE = 10_000   # max buffered snapshots before dropping
+DEFAULT_FLUSH_INTERVAL = 30  # seconds
+DEFAULT_QUEUE_MAX_SIZE = 10_000  # max buffered snapshots before dropping
 
 # Write health: this many consecutive failed flushes raise the "Recording
 # problem" sensor and the Repairs issue. The delay before the alert is this

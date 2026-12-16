@@ -1,10 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .base import StorageBackend
-from .sqlite import SQLiteBackend
 from ..const import (
     CONF_DB_HOST,
     CONF_DB_NAME,
@@ -13,8 +12,6 @@ from ..const import (
     CONF_DB_PORT,
     CONF_DB_TYPE,
     CONF_DB_USERNAME,
-    DB_TYPE_MYSQL,
-    DB_TYPE_POSTGRESQL,
     DB_TYPE_SQLITE,
     DEFAULT_DB_HOST,
     DEFAULT_DB_NAME,
@@ -22,9 +19,11 @@ from ..const import (
     DEFAULT_MYSQL_PORT,
     DEFAULT_POSTGRESQL_PORT,
 )
+from .base import StorageBackend
+from .sqlite import SQLiteBackend
 
 
-def create_backend(config: dict[str, Any], config_dir: str) -> StorageBackend:
+def create_backend(config: Mapping[str, Any], config_dir: str) -> StorageBackend:
     """Return a StorageBackend instance based on the integration config entry data."""
     db_type = config.get(CONF_DB_TYPE, DB_TYPE_SQLITE)
     match db_type:

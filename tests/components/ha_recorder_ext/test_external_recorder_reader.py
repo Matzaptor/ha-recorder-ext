@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 import json
-import sys
-from datetime import datetime, timezone
 from pathlib import Path
+import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiosqlite
@@ -25,9 +25,9 @@ from custom_components.ha_recorder_ext.external_recorder_reader import (
     create_external_recorder_reader,
 )
 
-TS0 = datetime(2022, 1, 1, 0, 0, tzinfo=timezone.utc)
-TS1 = datetime(2022, 1, 1, 1, 0, tzinfo=timezone.utc)
-TS2 = datetime(2022, 1, 1, 2, 0, tzinfo=timezone.utc)
+TS0 = datetime(2022, 1, 1, 0, 0, tzinfo=UTC)
+TS1 = datetime(2022, 1, 1, 1, 0, tzinfo=UTC)
+TS2 = datetime(2022, 1, 1, 2, 0, tzinfo=UTC)
 
 
 async def _create_recorder_db(
@@ -207,6 +207,7 @@ class _DualMock:
     def __await__(self):
         async def _coro():
             return self._inner
+
         return _coro().__await__()
 
     async def __aenter__(self):
@@ -317,7 +318,7 @@ class TestMySQLExternalRecorderReader:
         pool = MagicMock()
         pool.acquire = MagicMock(side_effect=lambda: _DualMock(conn))
 
-        async def _timeout(coro, timeout):  # noqa: ARG001 - matches asyncio.wait_for's signature
+        async def _timeout(coro, timeout):
             coro.close()
             raise TimeoutError
 

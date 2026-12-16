@@ -19,8 +19,8 @@ def uuid7() -> uuid.UUID:
     """
     ts_ms = int(time.time() * 1000) & 0xFFFFFFFFFFFF
     rand = int.from_bytes(os.urandom(10), "big")  # 80 bits
-    rand_a = (rand >> 68) & 0x0FFF               # top 12 bits
-    rand_b = rand & 0x3FFFFFFFFFFFFFFF            # bottom 62 bits
+    rand_a = (rand >> 68) & 0x0FFF  # top 12 bits
+    rand_b = rand & 0x3FFFFFFFFFFFFFFF  # bottom 62 bits
     high = (ts_ms << 16) | (0x7 << 12) | rand_a
     low = (0b10 << 62) | rand_b
     return uuid.UUID(int=(high << 64) | low)

@@ -119,7 +119,15 @@ pip install -r requirements-test.txt
 pytest tests/ -v
 ```
 
-All tests must pass before opening a pull request. Tests do not require a running Home Assistant instance or a real database.
+Lint, formatting and strict type checking run in CI too (Python 3.14):
+
+```bash
+pip install -r requirements-lint.txt
+ruff check . && ruff format --check .
+mypy custom_components/ha_recorder_ext
+```
+
+All checks and tests must pass before opening a pull request. Tests do not require a running Home Assistant instance or a real database.
 
 **Add or update tests whenever you change behavior.** The project targets the following coverage areas:
 
@@ -137,7 +145,7 @@ Before requesting review, verify:
 
 - [ ] Branch is named according to the convention above
 - [ ] All commits follow Conventional Commits format
-- [ ] `pytest tests/ -v` passes locally
+- [ ] `ruff check .`, `ruff format --check .`, `mypy` and `pytest tests/ -v` pass locally
 - [ ] New behavior is covered by tests
 - [ ] `CHANGELOG.md` has an entry under `[Unreleased]`
 - [ ] No secrets, tokens, local paths, or personal data are committed

@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import asyncio
-import functools
-import logging
-import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+import functools
+import logging
 from pathlib import Path
 from typing import Any
+import uuid
 
 import aiosqlite
 
@@ -62,14 +62,10 @@ CREATE TABLE IF NOT EXISTS observations (
 """
 
 _SQL_CREATE_INDEXES = (
-    "CREATE INDEX IF NOT EXISTS idx_obs_entity_field "
-    "ON observations(entity_pk, field)",
-
+    "CREATE INDEX IF NOT EXISTS idx_obs_entity_field ON observations(entity_pk, field)",
     "CREATE INDEX IF NOT EXISTS idx_obs_entity_field_last "
     "ON observations(entity_pk, field, last_seen DESC)",
-
-    "CREATE INDEX IF NOT EXISTS idx_obs_first_seen "
-    "ON observations(first_seen)",
+    "CREATE INDEX IF NOT EXISTS idx_obs_first_seen ON observations(first_seen)",
 )
 
 _SQL_SELECT_SCHEMA_VERSION = "SELECT version FROM schema_version LIMIT 1"
@@ -146,8 +142,8 @@ def _from_blob(b: bytes) -> uuid.UUID:
 
 def _fmt(dt: datetime) -> str:
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc).isoformat()
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC).isoformat()
 
 
 class SQLiteBackend(StorageBackend):
@@ -203,6 +199,7 @@ class SQLiteBackend(StorageBackend):
     # ------------------------------------------------------------------
 
     async def _apply_migrations(self) -> None:
+        assert self._conn is not None
         await self._conn.execute(_SQL_CREATE_SCHEMA_VERSION)
 
         async with self._conn.execute(_SQL_SELECT_SCHEMA_VERSION) as cur:
@@ -210,7 +207,9 @@ class SQLiteBackend(StorageBackend):
         current = row["version"] if row else 0
 
         if current == 0:
-            _LOGGER.debug("Initializing fresh database schema (version %d)", _SCHEMA_VERSION)
+            _LOGGER.debug(
+                "Initializing fresh database schema (version %d)", _SCHEMA_VERSION
+            )
             await self._conn.execute(_SQL_CREATE_ENTITIES)
             await self._conn.execute(_SQL_CREATE_OBSERVATIONS)
             for sql in _SQL_CREATE_INDEXES:
@@ -238,6 +237,7 @@ class SQLiteBackend(StorageBackend):
             raise NotImplementedError(
                 f"No migration defined for schema version {to_version}."
             )
+        assert self._conn is not None
         await migrate(self._conn)
 
     # ------------------------------------------------------------------
@@ -308,11 +308,14 @@ class SQLiteBackend(StorageBackend):
 
             if row is not None:
                 pk = _from_blob(row["id"])
-                await self._conn.execute(_SQL_UPDATE_ENTITY_LAST_SEEN, (ts_str, _to_blob(pk)))
+                await self._conn.execute(
+                    _SQL_UPDATE_ENTITY_LAST_SEEN, (ts_str, _to_blob(pk))
+                )
                 await self._maybe_commit()
                 return pk
 
             from .uuid7 import uuid7
+
             pk = uuid7()
             await self._conn.execute(
                 _SQL_INSERT_ENTITY, (_to_blob(pk), entity_id, domain, ts_str, ts_str)

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+from datetime import UTC, date, datetime, time, timedelta
 import json
 import math
-from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 
@@ -24,7 +24,7 @@ def serialize(value: Any) -> dict[str, Any]:
         case str():
             return {"value_type": "str", "value_str": value}
         case datetime():
-            dt = value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
+            dt = value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)
             return {"value_type": "datetime", "value_datetime": dt.isoformat()}
         case date():
             return {"value_type": "date", "value_date": value.isoformat()}

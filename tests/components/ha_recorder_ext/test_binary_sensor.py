@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import uuid
+from datetime import UTC
 from unittest.mock import AsyncMock, patch
+import uuid
 
-import pytest
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -14,8 +14,8 @@ from custom_components.ha_recorder_ext.const import (
     CONF_DB_PATH,
     CONF_DB_TYPE,
     DB_TYPE_SQLITE,
-    DOMAIN,
     DEFAULT_FAILED_FLUSH_THRESHOLD,
+    DOMAIN,
 )
 
 _ENTITY_RECORDING = "binary_sensor.ha_external_recorder_recording"
@@ -144,14 +144,14 @@ class TestImportProgressSensor:
 class TestRecordingProblemSensor:
     @staticmethod
     async def _fail_flushes(coordinator: RecorderCoordinator, times: int) -> None:
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         from custom_components.ha_recorder_ext import _StateSnapshot
 
         coordinator.backend.get_or_create_entity.side_effect = RuntimeError("boom")
         for _ in range(times):
             coordinator._queue.put_nowait(
-                _StateSnapshot("sensor.t", "1", {}, datetime.now(timezone.utc))
+                _StateSnapshot("sensor.t", "1", {}, datetime.now(UTC))
             )
             await coordinator._flush()
 
@@ -180,7 +180,10 @@ class TestRecordingProblemSensor:
 
         state = hass.states.get(_ENTITY_PROBLEM)
         assert state.state == "off"
-        assert state.attributes["consecutive_failed_flushes"] == DEFAULT_FAILED_FLUSH_THRESHOLD - 1
+        assert (
+            state.attributes["consecutive_failed_flushes"]
+            == DEFAULT_FAILED_FLUSH_THRESHOLD - 1
+        )
 
     async def test_turns_on_at_threshold_with_attributes(
         self, hass: HomeAssistant
@@ -202,7 +205,7 @@ class TestRecordingProblemSensor:
         assert "queue_size" not in attrs
 
     async def test_turns_off_after_successful_flush(self, hass: HomeAssistant) -> None:
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         from custom_components.ha_recorder_ext import _StateSnapshot
 
@@ -214,7 +217,7 @@ class TestRecordingProblemSensor:
         coordinator.backend.get_or_create_entity.side_effect = None
         coordinator.backend.get_or_create_entity.return_value = uuid.uuid4()
         coordinator._queue.put_nowait(
-            _StateSnapshot("sensor.t", "1", {}, datetime.now(timezone.utc))
+            _StateSnapshot("sensor.t", "1", {}, datetime.now(UTC))
         )
         await coordinator._flush()
         await hass.async_block_till_done()
@@ -235,7 +238,7 @@ class TestNoStateChurn:
     async def test_healthy_flushes_do_not_change_sensor_states(
         self, hass: HomeAssistant
     ) -> None:
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         from homeassistant.const import EVENT_STATE_CHANGED
 
@@ -249,14 +252,16 @@ class TestNoStateChurn:
         changed: list[str] = []
         hass.bus.async_listen(
             EVENT_STATE_CHANGED,
-            lambda event: changed.append(event.data["entity_id"])
-            if event.data["entity_id"] in own_entities
-            else None,
+            lambda event: (
+                changed.append(event.data["entity_id"])
+                if event.data["entity_id"] in own_entities
+                else None
+            ),
         )
 
         for i in range(5):
             coordinator._queue.put_nowait(
-                _StateSnapshot("sensor.t", str(i), {}, datetime.now(timezone.utc))
+                _StateSnapshot("sensor.t", str(i), {}, datetime.now(UTC))
             )
             await coordinator._flush()
             await hass.async_block_till_done()

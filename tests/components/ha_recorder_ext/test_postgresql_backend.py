@@ -1,4 +1,5 @@
 """Behavioral tests for PostgreSQLBackend connection handling (asyncpg mocked)."""
+
 from __future__ import annotations
 
 import asyncio
@@ -16,6 +17,7 @@ class _DualMock:
     def __await__(self):
         async def _coro():
             return self._inner
+
         return _coro().__await__()
 
     async def __aenter__(self):
@@ -69,7 +71,10 @@ class TestPostgreSQLSchemaMigrations:
             await backend.initialize()
 
         executed_sql = [call.args[0] for call in conn.execute.call_args_list]
-        assert sum(sql.startswith("CREATE INDEX IF NOT EXISTS") for sql in executed_sql) == 3
+        assert (
+            sum(sql.startswith("CREATE INDEX IF NOT EXISTS") for sql in executed_sql)
+            == 3
+        )
         assert any(sql.startswith("UPDATE schema_version") for sql in executed_sql)
 
 
@@ -106,7 +111,9 @@ class TestPostgreSQLBackendConcurrency:
             task = asyncio.create_task(_concurrent_fetch())
             await asyncio.sleep(0)
             await asyncio.sleep(0)
-            assert not task.done(), "concurrent call must block while the transaction is open"
+            assert not task.done(), (
+                "concurrent call must block while the transaction is open"
+            )
 
             order.append("commit")
             await backend.commit()

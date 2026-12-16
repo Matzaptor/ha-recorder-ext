@@ -1,5 +1,14 @@
 version: 2
 updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore"
+    groups:
+      python:
+        patterns: ["*"]
   # Keeps the GitHub Actions used by the workflows up to date, including the
   # SHA-pinned ones in hacs-validate.yml (Dependabot rewrites the SHA and the
   # trailing version comment together).

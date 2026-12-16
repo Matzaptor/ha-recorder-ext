@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 import asyncio
+from dataclasses import dataclass
+from datetime import UTC, datetime
 import json
 import logging
-from abc import ABC, abstractmethod
-from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -65,7 +65,7 @@ def _group_rows(
             entity_id=entity_id,
             state=state,
             attributes=attributes,
-            last_updated=datetime.fromtimestamp(float(last_updated_ts), tz=timezone.utc),
+            last_updated=datetime.fromtimestamp(float(last_updated_ts), tz=UTC),
         )
         grouped.setdefault(entity_id, []).append(row)
     return grouped
@@ -103,7 +103,9 @@ class ExternalRecorderReader(ABC):
 _SQLITE_CHECK_SCHEMA = (
     "SELECT name FROM sqlite_master WHERE type='table' AND name='states_meta'"
 )
-_SQLITE_SELECT_ENTITY_IDS = "SELECT DISTINCT entity_id FROM states_meta ORDER BY entity_id"
+_SQLITE_SELECT_ENTITY_IDS = (
+    "SELECT DISTINCT entity_id FROM states_meta ORDER BY entity_id"
+)
 _SQLITE_SELECT_EARLIEST_TS = "SELECT MIN(last_updated_ts) FROM states"
 
 
@@ -154,7 +156,7 @@ class SQLiteExternalRecorderReader(ExternalRecorderReader):
             row = await cur.fetchone()
         if row is None or row[0] is None:
             return None
-        return datetime.fromtimestamp(float(row[0]), tz=timezone.utc)
+        return datetime.fromtimestamp(float(row[0]), tz=UTC)
 
     async def fetch_states(
         self, start: datetime, end: datetime, entity_ids: list[str]
@@ -295,7 +297,9 @@ class MySQLExternalRecorderReader(ExternalRecorderReader):
         async with self._pool.acquire() as conn, conn.cursor() as cur:
             await self._execute(cur, _MYSQL_SELECT_ENTITY_IDS)
             rows = await cur.fetchall()
-        _LOGGER.debug("MySQL external recorder: %d distinct entity IDs found", len(rows))
+        _LOGGER.debug(
+            "MySQL external recorder: %d distinct entity IDs found", len(rows)
+        )
         return [row[0] for row in rows]
 
     async def fetch_earliest_state_time(self) -> datetime | None:
@@ -305,7 +309,7 @@ class MySQLExternalRecorderReader(ExternalRecorderReader):
             row = await cur.fetchone()
         if row is None or row[0] is None:
             return None
-        return datetime.fromtimestamp(float(row[0]), tz=timezone.utc)
+        return datetime.fromtimestamp(float(row[0]), tz=UTC)
 
     async def fetch_states(
         self, start: datetime, end: datetime, entity_ids: list[str]
@@ -424,7 +428,9 @@ class PostgreSQLExternalRecorderReader(ExternalRecorderReader):
         assert self._pool is not None
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(_POSTGRESQL_SELECT_ENTITY_IDS)
-        _LOGGER.debug("PostgreSQL external recorder: %d distinct entity IDs found", len(rows))
+        _LOGGER.debug(
+            "PostgreSQL external recorder: %d distinct entity IDs found", len(rows)
+        )
         return [row["entity_id"] for row in rows]
 
     async def fetch_earliest_state_time(self) -> datetime | None:
@@ -433,7 +439,7 @@ class PostgreSQLExternalRecorderReader(ExternalRecorderReader):
             value = await conn.fetchval(_POSTGRESQL_SELECT_EARLIEST_TS)
         if value is None:
             return None
-        return datetime.fromtimestamp(float(value), tz=timezone.utc)
+        return datetime.fromtimestamp(float(value), tz=UTC)
 
     async def fetch_states(
         self, start: datetime, end: datetime, entity_ids: list[str]
@@ -443,7 +449,10 @@ class PostgreSQLExternalRecorderReader(ExternalRecorderReader):
         assert self._pool is not None
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                _POSTGRESQL_SELECT_STATES, start.timestamp(), end.timestamp(), entity_ids
+                _POSTGRESQL_SELECT_STATES,
+                start.timestamp(),
+                end.timestamp(),
+                entity_ids,
             )
         _LOGGER.debug(
             "PostgreSQL external recorder: fetched %d rows for %s → %s (%d entities requested)",
@@ -453,7 +462,12 @@ class PostgreSQLExternalRecorderReader(ExternalRecorderReader):
             len(entity_ids),
         )
         tuples = [
-            (row["entity_id"], row["state"], row["last_updated_ts"], row["shared_attrs"])
+            (
+                row["entity_id"],
+                row["state"],
+                row["last_updated_ts"],
+                row["shared_attrs"],
+            )
             for row in rows
         ]
         return _group_rows(tuples)

@@ -1,21 +1,26 @@
 from __future__ import annotations
 
 import asyncio
-import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+import contextlib
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any, ClassVar
-
-import voluptuous as vol
+from datetime import UTC, datetime
+import logging
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, EVENT_STATE_CHANGED
-from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
+from homeassistant.core import (
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    ServiceCall,
+    callback,
+)
 from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
-from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.service import async_register_admin_service
+import voluptuous as vol
 
 from .const import (
     CONF_DB_HOST,
@@ -61,7 +66,9 @@ _SERVICE_IMPORT_SCHEMA = vol.Schema(
 
 _SERVICE_IMPORT_EXTERNAL_SCHEMA = vol.Schema(
     {
-        vol.Required(CONF_DB_TYPE): vol.In([DB_TYPE_SQLITE, DB_TYPE_MYSQL, DB_TYPE_POSTGRESQL]),
+        vol.Required(CONF_DB_TYPE): vol.In(
+            [DB_TYPE_SQLITE, DB_TYPE_MYSQL, DB_TYPE_POSTGRESQL]
+        ),
         vol.Optional(CONF_DB_PATH): cv.string,
         vol.Optional(CONF_DB_HOST): cv.string,
         vol.Optional(CONF_DB_PORT): cv.port,
@@ -100,7 +107,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         await backend.initialize()
     except Exception as err:
-        raise ConfigEntryNotReady(f"Failed to initialize storage backend: {err}") from err
+        raise ConfigEntryNotReady(
+            f"Failed to initialize storage backend: {err}"
+        ) from err
 
     coordinator = RecorderCoordinator(hass, backend, entry.data, entry.options)
     await coordinator.start()
@@ -115,7 +124,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 "(see the Import in progress sensor) before starting another."
             )
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         raw_start: str | None = call.data.get("start_date")
         raw_end: str | None = call.data.get("end_date")
         entity_ids: list[str] | None = call.data.get("entity_ids")
@@ -123,14 +132,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         exclude_attributes: list[str] | None = call.data.get("exclude_attributes")
 
         start_time: datetime | None = (
-            datetime.fromisoformat(raw_start).replace(tzinfo=timezone.utc)
-            if raw_start
-            else None
+            datetime.fromisoformat(raw_start).replace(tzinfo=UTC) if raw_start else None
         )
         end_time = (
-            datetime.fromisoformat(raw_end).replace(tzinfo=timezone.utc)
-            if raw_end
-            else now
+            datetime.fromisoformat(raw_end).replace(tzinfo=UTC) if raw_end else now
         )
 
         importer = RecorderImporter(
@@ -198,7 +203,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     f"{', '.join(missing)}"
                 )
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         raw_start: str | None = call.data.get("start_date")
         raw_end: str | None = call.data.get("end_date")
         entity_ids: list[str] | None = call.data.get("entity_ids")
@@ -206,14 +211,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         exclude_attributes: list[str] | None = call.data.get("exclude_attributes")
 
         start_time: datetime | None = (
-            datetime.fromisoformat(raw_start).replace(tzinfo=timezone.utc)
-            if raw_start
-            else None
+            datetime.fromisoformat(raw_start).replace(tzinfo=UTC) if raw_start else None
         )
         end_time = (
-            datetime.fromisoformat(raw_end).replace(tzinfo=timezone.utc)
-            if raw_end
-            else now
+            datetime.fromisoformat(raw_end).replace(tzinfo=UTC) if raw_end else now
         )
 
         reader = create_external_recorder_reader(db_type, dict(call.data))
@@ -281,22 +282,24 @@ class RecorderCoordinator:
         self,
         hass: HomeAssistant,
         backend: StorageBackend,
-        data: dict[str, Any],
-        options: dict[str, Any] | None = None,
+        data: Mapping[str, Any],
+        options: Mapping[str, Any] | None = None,
     ) -> None:
         self._hass = hass
         self._backend = backend
         self._stopped = False
 
         opts = options or {}
-        self._flush_interval: int = opts.get(CONF_FLUSH_INTERVAL, DEFAULT_FLUSH_INTERVAL)
+        self._flush_interval: int = opts.get(
+            CONF_FLUSH_INTERVAL, DEFAULT_FLUSH_INTERVAL
+        )
         queue_max: int = opts.get(CONF_QUEUE_MAX_SIZE, DEFAULT_QUEUE_MAX_SIZE)
         self._failed_flush_threshold: int = opts.get(
             CONF_FAILED_FLUSH_THRESHOLD, DEFAULT_FAILED_FLUSH_THRESHOLD
         )
 
         self._queue: asyncio.Queue[_StateSnapshot] = asyncio.Queue(maxsize=queue_max)
-        self._flush_task: asyncio.Task | None = None
+        self._flush_task: asyncio.Task[None] | None = None
         self._unsub_states: Callable[[], None] | None = None
         self._unsub_stop: Callable[[], None] | None = None
         self._last_flush: datetime | None = None
@@ -487,10 +490,8 @@ class RecorderCoordinator:
             self._unsub_stop = None
         if self._flush_task is not None:
             self._flush_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._flush_task
-            except asyncio.CancelledError:
-                pass
             self._flush_task = None
 
         await self._flush()
@@ -502,7 +503,7 @@ class RecorderCoordinator:
     # ------------------------------------------------------------------
 
     @callback
-    def _on_state_changed(self, event: Event) -> None:
+    def _on_state_changed(self, event: Event[EventStateChangedData]) -> None:
         new_state = event.data.get("new_state")
         if new_state is None:
             return
@@ -588,7 +589,7 @@ class RecorderCoordinator:
         try:
             await self._backend.commit()
             committed = True
-            self._last_flush = datetime.now(timezone.utc)
+            self._last_flush = datetime.now(UTC)
         except Exception as err:
             last_error = err
             _LOGGER.exception("Flush commit failed, attempting rollback")
@@ -619,12 +620,12 @@ class RecorderCoordinator:
     def _record_flush_failure(self, err: Exception | None) -> None:
         self._consecutive_failed_flushes += 1
         self._last_error_type = type(err).__name__ if err is not None else "unknown"
-        self._last_error_at = datetime.now(timezone.utc)
+        self._last_error_at = datetime.now(UTC)
         self._async_update_health()
 
     def _record_flush_success(self) -> None:
         self._consecutive_failed_flushes = 0
-        self._last_successful_write = datetime.now(timezone.utc)
+        self._last_successful_write = datetime.now(UTC)
         self._async_update_health()
 
     @callback
@@ -641,7 +642,9 @@ class RecorderCoordinator:
                     is_fixable=False,
                     severity=ir.IssueSeverity.ERROR,
                     translation_key=ISSUE_RECORDING_FAILING,
-                    translation_placeholders={"error_type": self._last_error_type},
+                    translation_placeholders={
+                        "error_type": self._last_error_type or "unknown"
+                    },
                 )
                 self._issue_error_type = self._last_error_type
         else:
