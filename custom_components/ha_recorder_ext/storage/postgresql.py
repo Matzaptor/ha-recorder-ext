@@ -186,7 +186,12 @@ class PostgreSQLBackend(StorageBackend):
                 f"Timed out connecting to PostgreSQL storage backend at "
                 f"{self._host}:{self._port} after {_CONNECT_TIMEOUT_SECONDS}s"
             ) from err
-        await self._apply_migrations()
+        try:
+            await self._apply_migrations()
+        except BaseException:
+            # Setup is retried, so a failed attempt must not leave anything open
+            await self.close()
+            raise
 
     async def close(self) -> None:
         if self._conn is not None:

@@ -183,11 +183,16 @@ class SQLiteBackend(StorageBackend):
             functools.partial(self._db_path.parent.mkdir, parents=True, exist_ok=True),
         )
         self._conn = await aiosqlite.connect(self._db_path)
-        self._conn.row_factory = aiosqlite.Row
-        await self._conn.execute(_PRAGMA_FK)
-        await self._conn.execute(_PRAGMA_WAL)
-        await self._apply_migrations()
-        await self._conn.commit()
+        try:
+            self._conn.row_factory = aiosqlite.Row
+            await self._conn.execute(_PRAGMA_FK)
+            await self._conn.execute(_PRAGMA_WAL)
+            await self._apply_migrations()
+            await self._conn.commit()
+        except BaseException:
+            # Setup is retried, so a failed attempt must not leave anything open
+            await self.close()
+            raise
 
     async def close(self) -> None:
         if self._conn is not None:

@@ -238,6 +238,20 @@ class TestBackendContract:
         with pytest.raises(RuntimeError, match="newer than integration"):
             await database.open()
 
+    async def test_failed_initialize_leaves_nothing_open(
+        self, database: Database
+    ) -> None:
+        backend = await database.open()
+        await backend.close()
+        await database.sql("UPDATE schema_version SET version = 99")
+        backend = database.create()
+
+        with pytest.raises(RuntimeError):
+            await backend.initialize()
+
+        assert getattr(backend, "_conn", None) is None
+        assert getattr(backend, "_pool", None) is None
+
     async def test_writes_are_visible_to_later_reads(self, database: Database) -> None:
         """A read outside a transaction must not keep seeing an old snapshot."""
         backend = await database.open()
