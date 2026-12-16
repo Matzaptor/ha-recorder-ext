@@ -592,6 +592,83 @@ class TestImportServices:
         assert args[4] == ["signal_strength"]  # exclude_attributes forwarded
 
 
+class TestImportDates:
+    """How the import actions read start_date and end_date."""
+
+    async def _run_import(
+        self, hass: HomeAssistant, service: str, data: dict
+    ) -> tuple[datetime, datetime]:
+        """Call an import action and return the range given to the importer."""
+        await hass.config.async_set_time_zone("Europe/Rome")
+        entry = _make_entry(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        importer = MagicMock()
+        importer.run = AsyncMock(return_value=0)
+        if service == SERVICE_IMPORT_FROM_EXTERNAL_DB:
+            data = {CONF_DB_TYPE: DB_TYPE_SQLITE, CONF_DB_PATH: "x.db", **data}
+        package = "custom_components.ha_recorder_ext"
+        with (
+            patch(
+                f"{package}.external_recorder_reader.create_external_recorder_reader",
+                return_value=AsyncMock(),
+            ),
+            patch(f"{package}.importer.RecorderImporter", return_value=importer),
+            patch(
+                f"{package}.importer.ExternalRecorderImporter", return_value=importer
+            ),
+        ):
+            await hass.services.async_call(DOMAIN, service, data, blocking=True)
+            await hass.async_block_till_done()
+
+        start, end = importer.run.await_args.args[:2]
+        return start, end
+
+    @pytest.mark.parametrize(
+        "service", [SERVICE_IMPORT_FROM_RECORDER, SERVICE_IMPORT_FROM_EXTERNAL_DB]
+    )
+    async def test_explicit_offset_is_converted(
+        self, hass: HomeAssistant, patched_factory, service: str
+    ) -> None:
+        start, end = await self._run_import(
+            hass,
+            service,
+            {
+                "start_date": "2026-01-01T00:00:00+02:00",
+                "end_date": "2026-01-02T12:00:00Z",
+            },
+        )
+
+        assert start == datetime(2025, 12, 31, 22, tzinfo=UTC)
+        assert end == datetime(2026, 1, 2, 12, tzinfo=UTC)
+
+    @pytest.mark.parametrize(
+        "service", [SERVICE_IMPORT_FROM_RECORDER, SERVICE_IMPORT_FROM_EXTERNAL_DB]
+    )
+    async def test_value_without_offset_uses_home_assistant_time_zone(
+        self, hass: HomeAssistant, patched_factory, service: str
+    ) -> None:
+        start, end = await self._run_import(
+            hass,
+            service,
+            {"start_date": "2026-01-01", "end_date": "2026-07-01T12:00:00"},
+        )
+
+        # Rome is UTC+1 in January and UTC+2 in July
+        assert start == datetime(2025, 12, 31, 23, tzinfo=UTC)
+        assert end == datetime(2026, 7, 1, 10, tzinfo=UTC)
+
+    @pytest.mark.parametrize(
+        "service", [SERVICE_IMPORT_FROM_RECORDER, SERVICE_IMPORT_FROM_EXTERNAL_DB]
+    )
+    async def test_invalid_date_is_rejected(
+        self, hass: HomeAssistant, patched_factory, service: str
+    ) -> None:
+        with pytest.raises(ServiceValidationError, match="Invalid date"):
+            await self._run_import(hass, service, {"start_date": "yesterday"})
+
+
 class TestFlushRollback:
     async def test_flush_rollback_on_commit_failure(self, hass: HomeAssistant) -> None:
         """When commit raises, rollback is called and the coordinator stays running."""
