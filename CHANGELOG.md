@@ -23,6 +23,12 @@ CREATE INDEX IF NOT EXISTS idx_obs_entity_field_first
   ON observations (entity_pk, field(64), first_seen) ALGORITHM=INPLACE LOCK=NONE;
 ```
 
+On MySQL/MariaDB the build writes sort files to the server's temporary directory. If that is too
+small (a 64 MB `tmpfs` is, for a large table) the statement fails with `Temporary file write
+failure`. The integration then still starts: it logs a warning with the statement and the history
+actions stay slow until the index exists. Point `tmpdir` at a directory on disk, or create the index
+from a server with room, and run the statement again.
+
 On PostgreSQL:
 
 ```sql
