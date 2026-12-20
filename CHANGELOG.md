@@ -16,10 +16,22 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Schema version 3: a migration adds one index to `observations` the first time the new version
 starts. It is created while Home Assistant starts and setup waits for it. On a large database this
 takes minutes (about 7 minutes for 10 million rows on a Raspberry Pi 4 with an SD card), so create
-it beforehand and the migration will only record the new version. On MySQL/MariaDB:
+it beforehand and the migration will only record the new version. On MariaDB:
 
 ```sql
 CREATE INDEX IF NOT EXISTS idx_obs_entity_field_first
+  ON observations (entity_pk, field(64), first_seen) ALGORITHM=INPLACE LOCK=NONE;
+```
+
+MySQL 8 does not accept `IF NOT EXISTS` on `CREATE INDEX`. Check that the index is absent, then
+create it:
+
+```sql
+SELECT COUNT(*) FROM information_schema.STATISTICS
+  WHERE table_schema = DATABASE() AND table_name = 'observations'
+    AND index_name = 'idx_obs_entity_field_first';
+-- only when it returns 0:
+CREATE INDEX idx_obs_entity_field_first
   ON observations (entity_pk, field(64), first_seen) ALGORITHM=INPLACE LOCK=NONE;
 ```
 
