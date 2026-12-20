@@ -397,6 +397,7 @@ class TestSchemaMigrations:
         assert index_names == {
             "idx_obs_entity_field",
             "idx_obs_entity_field_last",
+            "idx_obs_entity_field_first",
             "idx_obs_first_seen",
         }
         assert version_row["version"] == _SCHEMA_VERSION

@@ -26,6 +26,7 @@ import pytest
 
 from custom_components.ha_recorder_ext import RecorderCoordinator, _StateSnapshot
 from custom_components.ha_recorder_ext.const import CONF_FLUSH_INTERVAL
+from custom_components.ha_recorder_ext.history import read_history
 from custom_components.ha_recorder_ext.storage.base import (
     ObservationRecord,
     StorageBackend,
@@ -34,7 +35,12 @@ from custom_components.ha_recorder_ext.storage.sqlite import SQLiteBackend
 from custom_components.ha_recorder_ext.storage.uuid7 import uuid7
 
 _URL_VARIABLES = {"mysql": "TEST_MYSQL_URL", "postgresql": "TEST_POSTGRESQL_URL"}
-_INDEXES = {"idx_obs_entity_field", "idx_obs_entity_field_last", "idx_obs_first_seen"}
+_INDEXES = {
+    "idx_obs_entity_field",
+    "idx_obs_entity_field_last",
+    "idx_obs_entity_field_first",
+    "idx_obs_first_seen",
+}
 _TABLES = ("observations", "entities", "schema_version")
 _T0 = datetime(2026, 5, 6, 10, 0, 0, tzinfo=UTC)
 
@@ -201,7 +207,21 @@ class TestBackendContract:
     ) -> None:
         await database.open()
 
-        assert await database.sql("SELECT version FROM schema_version") == [(2,)]
+        assert await database.sql("SELECT version FROM schema_version") == [(3,)]
+        assert await database.index_names() >= _INDEXES
+
+    async def test_migration_from_version_2_adds_the_history_index(
+        self, database: Database
+    ) -> None:
+        backend = await database.open()
+        await backend.close()
+        await database.drop_index("idx_obs_entity_field_first")
+        await database.sql("UPDATE schema_version SET version = 2")
+        assert "idx_obs_entity_field_first" not in await database.index_names()
+
+        await database.open()
+
+        assert await database.sql("SELECT version FROM schema_version") == [(3,)]
         assert await database.index_names() >= _INDEXES
 
     async def test_reopening_keeps_data(self, database: Database) -> None:
@@ -230,7 +250,7 @@ class TestBackendContract:
 
         await database.open()
 
-        assert await database.sql("SELECT version FROM schema_version") == [(2,)]
+        assert await database.sql("SELECT version FROM schema_version") == [(3,)]
         assert await database.index_names() >= _INDEXES
 
     async def test_newer_schema_is_refused(self, database: Database) -> None:
@@ -265,6 +285,112 @@ class TestBackendContract:
 
         assert await backend.get_latest_observation(pk, "state") is not None
         assert await backend.has_observations_in_range(pk, "state", _T0, _T0)
+
+    async def test_find_entity_reads_without_creating(self, database: Database) -> None:
+        backend = await database.open()
+        assert await backend.find_entity("sensor.nope") is None
+        assert await database.sql("SELECT entity_id FROM entities") == []
+
+        pk = await backend.get_or_create_entity("sensor.known", "sensor", _T0)
+
+        assert await backend.find_entity("sensor.known") == pk
+
+    async def test_observation_at_is_the_latest_first_seen_before_the_time(
+        self, database: Database
+    ) -> None:
+        backend = await database.open()
+        pk = await backend.get_or_create_entity("sensor.at", "sensor", _T0)
+        for minute, value in ((0, "a"), (10, "b"), (20, "c")):
+            await backend.insert_observation(
+                _observation(pk, value, _T0 + timedelta(minutes=minute))
+            )
+        await backend.insert_observation(
+            _observation(pk, "x", _T0 + timedelta(minutes=5), field="other")
+        )
+
+        async def value_at(minutes: float, field: str = "state") -> str | None:
+            found = await backend.get_observation_at(
+                pk, field, _T0 + timedelta(minutes=minutes)
+            )
+            return None if found is None else found.value_str
+
+        assert await value_at(-1) is None
+        assert await value_at(0) == "a"
+        assert await value_at(9.999) == "a"
+        assert await value_at(10) == "b"
+        assert await value_at(500) == "c"
+        assert await value_at(500, "other") == "x"
+        assert await value_at(500, "missing") is None
+
+    async def test_observations_are_listed_oldest_first_within_the_bounds(
+        self, database: Database
+    ) -> None:
+        backend = await database.open()
+        pk = await backend.get_or_create_entity("sensor.list", "sensor", _T0)
+        other = await backend.get_or_create_entity("sensor.other", "sensor", _T0)
+        # Written out of order, with and without a fraction of a second
+        for minute in (30, 0, 20, 10, 40):
+            await backend.insert_observation(
+                _observation(pk, str(minute), _T0 + timedelta(minutes=minute))
+            )
+        await backend.insert_observation(
+            _observation(pk, "frac", _T0 + timedelta(minutes=25, microseconds=5))
+        )
+        await backend.insert_observation(_observation(other, "no", _T0))
+
+        async def listed(after: float, before: float, limit: int = 100) -> list[str]:
+            rows = await backend.list_observations(
+                pk,
+                "state",
+                _T0 + timedelta(minutes=after),
+                _T0 + timedelta(minutes=before),
+                limit,
+            )
+            return [row.value_str or "" for row in rows]
+
+        # exclusive on both sides
+        assert await listed(0, 40) == ["10", "20", "frac", "30"]
+        assert await listed(-1, 41) == ["0", "10", "20", "frac", "30", "40"]
+        assert await listed(10, 20) == []
+        assert await listed(0, 100, limit=2) == ["10", "20"]
+        assert await listed(50, 60) == []
+
+    async def test_history_is_read_the_same_on_every_backend(
+        self, hass: HomeAssistant, database: Database
+    ) -> None:
+        backend = await database.open()
+        coordinator = RecorderCoordinator(hass, backend, {})
+        for minute, value, level in (
+            (0, "heat", 20),
+            (10, "heat", 21),
+            (30, "off", 21),
+        ):
+            await _flush(
+                coordinator,
+                _snapshot(
+                    "climate.room",
+                    value,
+                    _T0 + timedelta(minutes=minute),
+                    current_temperature=level,
+                ),
+            )
+        pk = await backend.find_entity("climate.room")
+        assert pk is not None
+        start, end = _T0 + timedelta(minutes=5), _T0 + timedelta(minutes=60)
+
+        states = await read_history(backend, pk, "state", start, end, 1)
+        temperatures = await read_history(
+            backend, pk, "current_temperature", start, end, 10
+        )
+
+        assert [(i.start, i.end, i.value) for i in states.items] == [
+            (start, _T0 + timedelta(minutes=30), "heat")
+        ]
+        assert states.total == 2
+        assert states.next_start == _T0 + timedelta(minutes=30)
+        assert states.summary["time_in_value"] == {"heat": 1500.0, "off": 1800.0}
+        assert [(i.value) for i in temperatures.items] == [20, 21]
+        assert temperatures.summary["time_weighted_average"] == 20.909091
 
     async def test_rollback_discards_the_transaction(self, database: Database) -> None:
         backend = await database.open()

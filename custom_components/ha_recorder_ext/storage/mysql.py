@@ -14,7 +14,7 @@ from .base import ObservationRecord, StorageBackend
 
 _LOGGER = logging.getLogger(__name__)
 
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
 
 # Neither connecting nor querying MySQL times out by default in aiomysql, so
 # a dead connection or network blip would otherwise hang every read/write
@@ -81,6 +81,11 @@ _INDEX_DEFINITIONS = (
         "idx_obs_first_seen",
         "CREATE INDEX idx_obs_first_seen ON observations(first_seen)",
     ),
+    (
+        "idx_obs_entity_field_first",
+        "CREATE INDEX idx_obs_entity_field_first "
+        "ON observations(entity_pk, field(64), first_seen)",
+    ),
 )
 
 _SQL_CHECK_INDEX_EXISTS = (
@@ -124,6 +129,32 @@ _SQL_UPDATE_OBS_LAST_SEEN = (
     "UPDATE observations SET last_seen = %s WHERE id = UNHEX(%s)"
 )
 
+_SQL_SELECT_OBS_COLUMNS = """
+SELECT id, entity_pk, field, value_type,
+       value_str, value_int, value_float, value_bool,
+       value_datetime, value_date, value_time, value_json,
+       first_seen, last_seen
+FROM observations
+"""
+
+_SQL_SELECT_OBS_AT = (
+    _SQL_SELECT_OBS_COLUMNS
+    + """
+WHERE entity_pk = UNHEX(%s) AND field = %s AND first_seen <= %s
+ORDER BY first_seen DESC
+LIMIT 1
+"""
+)
+
+_SQL_LIST_OBS = (
+    _SQL_SELECT_OBS_COLUMNS
+    + """
+WHERE entity_pk = UNHEX(%s) AND field = %s AND first_seen > %s AND first_seen < %s
+ORDER BY first_seen ASC
+LIMIT %s
+"""
+)
+
 _SQL_HAS_OBS_IN_RANGE = """
 SELECT 1 FROM observations
 WHERE entity_pk = UNHEX(%s) AND field = %s
@@ -164,10 +195,16 @@ async def _migrate_to_v2(conn: aiomysql.Connection) -> None:
         await _ensure_indexes(cur)
 
 
+async def _migrate_to_v3(conn: aiomysql.Connection) -> None:
+    """Add the index that serves reading the history of one field in time order."""
+    async with conn.cursor() as cur:
+        await _ensure_indexes(cur)
+
+
 # Maps target schema version → async migration coroutine.
 # Each function receives an open aiomysql.Connection and must not commit.
 _MigrationFn = Callable[[aiomysql.Connection], Awaitable[None]]
-_MIGRATIONS: dict[int, _MigrationFn] = {2: _migrate_to_v2}
+_MIGRATIONS: dict[int, _MigrationFn] = {2: _migrate_to_v2, 3: _migrate_to_v3}
 
 
 def _uuid_param(u: uuid.UUID) -> str:
@@ -469,6 +506,25 @@ class MySQLBackend(StorageBackend):
             finally:
                 self._pool.release(conn)
 
+    async def _fetchall(
+        self, sql: str, params: tuple[Any, ...] | None = None
+    ) -> list[tuple[Any, ...]]:
+        async with self._serialize():
+            if self._in_transaction:
+                conn = self._active_conn()
+                async with conn.cursor() as cur:
+                    await self._with_timeout(cur.execute(sql, params or ()))
+                    return list(await cur.fetchall())
+
+            assert self._pool is not None
+            conn = await self._acquire()
+            try:
+                async with conn.cursor() as cur:
+                    await self._with_timeout(cur.execute(sql, params or ()))
+                    return list(await cur.fetchall())
+            finally:
+                self._pool.release(conn)
+
     # ------------------------------------------------------------------
     # Entity management
     # ------------------------------------------------------------------
@@ -531,6 +587,32 @@ class MySQLBackend(StorageBackend):
 
     async def update_last_seen(self, obs_id: uuid.UUID, ts: datetime) -> None:
         await self._execute(_SQL_UPDATE_OBS_LAST_SEEN, (_fmt(ts), _uuid_param(obs_id)))
+
+    async def find_entity(self, entity_id: str) -> uuid.UUID | None:
+        row = await self._fetchone(_SQL_SELECT_ENTITY, (entity_id,))
+        return _from_blob(bytes(row[0])) if row is not None else None
+
+    async def get_observation_at(
+        self, entity_pk: uuid.UUID, field_name: str, ts: datetime
+    ) -> ObservationRecord | None:
+        row = await self._fetchone(
+            _SQL_SELECT_OBS_AT, (_uuid_param(entity_pk), field_name, _fmt(ts))
+        )
+        return _row_to_record(row) if row is not None else None
+
+    async def list_observations(
+        self,
+        entity_pk: uuid.UUID,
+        field_name: str,
+        after: datetime,
+        before: datetime,
+        limit: int,
+    ) -> list[ObservationRecord]:
+        rows = await self._fetchall(
+            _SQL_LIST_OBS,
+            (_uuid_param(entity_pk), field_name, _fmt(after), _fmt(before), limit),
+        )
+        return [_row_to_record(row) for row in rows]
 
     async def has_observations_in_range(
         self,

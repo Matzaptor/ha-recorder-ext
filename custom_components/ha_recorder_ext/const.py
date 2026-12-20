@@ -51,3 +51,10 @@ ISSUE_RECORDING_FAILING = "recording_failing"
 # Services
 SERVICE_IMPORT_FROM_RECORDER = "import_from_recorder"
 SERVICE_IMPORT_FROM_EXTERNAL_DB = "import_from_external_db"
+SERVICE_GET_HISTORY = "get_history"
+SERVICE_GET_ATTRIBUTE_HISTORY = "get_attribute_history"
+
+# History actions
+STATE_FIELD = "state"  # the field that holds an entity's state
+DEFAULT_HISTORY_LIMIT = 300
+MAX_HISTORY_LIMIT = 1000

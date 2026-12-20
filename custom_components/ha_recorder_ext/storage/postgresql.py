@@ -14,7 +14,7 @@ from .base import ObservationRecord, StorageBackend
 
 _LOGGER = logging.getLogger(__name__)
 
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
 
 # Neither connecting nor querying PostgreSQL times out by default in asyncpg,
 # so a dead connection or network blip would otherwise hang every read/write
@@ -65,6 +65,8 @@ _SQL_CREATE_INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_obs_entity_field ON observations(entity_pk, field)",
     "CREATE INDEX IF NOT EXISTS idx_obs_entity_field_last ON observations(entity_pk, field, last_seen DESC)",
     "CREATE INDEX IF NOT EXISTS idx_obs_first_seen ON observations(first_seen)",
+    "CREATE INDEX IF NOT EXISTS idx_obs_entity_field_first "
+    "ON observations(entity_pk, field, first_seen)",
 )
 
 _SQL_SELECT_SCHEMA_VERSION = "SELECT version FROM schema_version LIMIT 1"
@@ -100,6 +102,32 @@ INSERT INTO observations (
 
 _SQL_UPDATE_OBS_LAST_SEEN = "UPDATE observations SET last_seen = $1 WHERE id = $2"
 
+_SQL_SELECT_OBS_COLUMNS = """
+SELECT id, entity_pk, field, value_type,
+       value_str, value_int, value_float, value_bool,
+       value_datetime, value_date, value_time, value_json,
+       first_seen, last_seen
+FROM observations
+"""
+
+_SQL_SELECT_OBS_AT = (
+    _SQL_SELECT_OBS_COLUMNS
+    + """
+WHERE entity_pk = $1 AND field = $2 AND first_seen <= $3
+ORDER BY first_seen DESC
+LIMIT 1
+"""
+)
+
+_SQL_LIST_OBS = (
+    _SQL_SELECT_OBS_COLUMNS
+    + """
+WHERE entity_pk = $1 AND field = $2 AND first_seen > $3 AND first_seen < $4
+ORDER BY first_seen ASC
+LIMIT $5
+"""
+)
+
 _SQL_HAS_OBS_IN_RANGE = """
 SELECT 1 FROM observations
 WHERE entity_pk = $1 AND field = $2
@@ -119,8 +147,14 @@ async def _migrate_to_v2(conn: asyncpg.Connection) -> None:
         await conn.execute(sql)
 
 
+async def _migrate_to_v3(conn: asyncpg.Connection) -> None:
+    """Add the index that serves reading the history of one field in time order."""
+    for sql in _SQL_CREATE_INDEXES:
+        await conn.execute(sql)
+
+
 _MigrationFn = Callable[[asyncpg.Connection], Awaitable[None]]
-_MIGRATIONS: dict[int, _MigrationFn] = {2: _migrate_to_v2}
+_MIGRATIONS: dict[int, _MigrationFn] = {2: _migrate_to_v2, 3: _migrate_to_v3}
 
 
 def _to_blob(u: uuid.UUID) -> bytes:
@@ -344,6 +378,15 @@ class PostgreSQLBackend(StorageBackend):
             async with self._pool.acquire() as conn:
                 await conn.execute(sql, *args)
 
+    async def _fetch(self, sql: str, *args: Any) -> list[asyncpg.Record]:
+        async with self._serialize():
+            if self._in_transaction:
+                assert self._conn is not None
+                return list(await self._conn.fetch(sql, *args))
+            assert self._pool is not None
+            async with self._pool.acquire() as conn:
+                return list(await conn.fetch(sql, *args))
+
     async def _fetchrow(self, sql: str, *args: Any) -> asyncpg.Record | None:
         async with self._serialize():
             if self._in_transaction:
@@ -402,6 +445,36 @@ class PostgreSQLBackend(StorageBackend):
 
     async def update_last_seen(self, obs_id: uuid.UUID, ts: datetime) -> None:
         await self._execute(_SQL_UPDATE_OBS_LAST_SEEN, _fmt(ts), _to_blob(obs_id))
+
+    async def find_entity(self, entity_id: str) -> uuid.UUID | None:
+        row = await self._fetchrow(_SQL_SELECT_ENTITY, entity_id)
+        return _from_blob(bytes(row["id"])) if row is not None else None
+
+    async def get_observation_at(
+        self, entity_pk: uuid.UUID, field_name: str, ts: datetime
+    ) -> ObservationRecord | None:
+        row = await self._fetchrow(
+            _SQL_SELECT_OBS_AT, _to_blob(entity_pk), field_name, _fmt(ts)
+        )
+        return _row_to_record(row) if row is not None else None
+
+    async def list_observations(
+        self,
+        entity_pk: uuid.UUID,
+        field_name: str,
+        after: datetime,
+        before: datetime,
+        limit: int,
+    ) -> list[ObservationRecord]:
+        rows = await self._fetch(
+            _SQL_LIST_OBS,
+            _to_blob(entity_pk),
+            field_name,
+            _fmt(after),
+            _fmt(before),
+            limit,
+        )
+        return [_row_to_record(row) for row in rows]
 
     async def has_observations_in_range(
         self,

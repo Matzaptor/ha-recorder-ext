@@ -48,6 +48,7 @@ from .const import (
     SERVICE_IMPORT_FROM_EXTERNAL_DB,
     SERVICE_IMPORT_FROM_RECORDER,
 )
+from .history_service import async_register_history_services
 from .storage.base import ObservationRecord, StorageBackend
 from .storage.factory import create_backend
 from .storage.serialization import serialize, values_equal
@@ -292,6 +293,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(
         lambda: hass.services.async_remove(DOMAIN, SERVICE_IMPORT_FROM_EXTERNAL_DB)
     )
+
+    for remove_history_service in async_register_history_services(hass, backend):
+        entry.async_on_unload(remove_history_service)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
