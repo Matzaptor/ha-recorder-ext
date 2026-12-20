@@ -5,6 +5,8 @@ import json
 import math
 from typing import Any
 
+from .base import ObservationRecord
+
 
 def serialize(value: Any) -> dict[str, Any]:
     """Serialize a Python value to a dict with value_type and the active column."""
@@ -36,6 +38,33 @@ def serialize(value: Any) -> dict[str, Any]:
             return {"value_type": "json", "value_json": json.dumps(value, default=str)}
         case _:
             return {"value_type": "json", "value_json": json.dumps(str(value))}
+
+
+def deserialize(record: ObservationRecord) -> Any:
+    """Return the Python value held by a stored observation.
+
+    Date and time values stay ISO 8601 strings and a timedelta is returned as
+    total seconds, so the result can be put straight into a JSON response.
+    """
+    match record.value_type:
+        case "str":
+            return record.value_str
+        case "int":
+            return record.value_int
+        case "float" | "timedelta":
+            return record.value_float
+        case "bool":
+            return None if record.value_bool is None else bool(record.value_bool)
+        case "datetime":
+            return record.value_datetime
+        case "date":
+            return record.value_date
+        case "time":
+            return record.value_time
+        case "json":
+            return None if record.value_json is None else json.loads(record.value_json)
+        case _:
+            return None
 
 
 def values_equal(a: dict[str, Any], b: dict[str, Any]) -> bool:

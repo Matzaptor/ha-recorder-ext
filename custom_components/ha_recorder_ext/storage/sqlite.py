@@ -16,7 +16,7 @@ from .base import ObservationRecord, StorageBackend
 
 _LOGGER = logging.getLogger(__name__)
 
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
 
 _PRAGMA_FK = "PRAGMA foreign_keys = ON"
 _PRAGMA_WAL = "PRAGMA journal_mode = WAL"
@@ -66,6 +66,8 @@ _SQL_CREATE_INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_obs_entity_field_last "
     "ON observations(entity_pk, field, last_seen DESC)",
     "CREATE INDEX IF NOT EXISTS idx_obs_first_seen ON observations(first_seen)",
+    "CREATE INDEX IF NOT EXISTS idx_obs_entity_field_first "
+    "ON observations(entity_pk, field, first_seen)",
 )
 
 _SQL_SELECT_SCHEMA_VERSION = "SELECT version FROM schema_version LIMIT 1"
@@ -101,6 +103,32 @@ INSERT INTO observations (
 
 _SQL_UPDATE_OBS_LAST_SEEN = "UPDATE observations SET last_seen = ? WHERE id = ?"
 
+_SQL_SELECT_OBS_COLUMNS = """
+SELECT id, entity_pk, field, value_type,
+       value_str, value_int, value_float, value_bool,
+       value_datetime, value_date, value_time, value_json,
+       first_seen, last_seen
+FROM observations
+"""
+
+_SQL_SELECT_OBS_AT = (
+    _SQL_SELECT_OBS_COLUMNS
+    + """
+WHERE entity_pk = ? AND field = ? AND first_seen <= ?
+ORDER BY first_seen DESC
+LIMIT 1
+"""
+)
+
+_SQL_LIST_OBS = (
+    _SQL_SELECT_OBS_COLUMNS
+    + """
+WHERE entity_pk = ? AND field = ? AND first_seen > ? AND first_seen < ?
+ORDER BY first_seen ASC
+LIMIT ?
+"""
+)
+
 # Two intervals [A,B] and [C,D] overlap when A <= D AND B >= C.
 _SQL_HAS_OBS_IN_RANGE = """
 SELECT 1 FROM observations
@@ -121,6 +149,12 @@ async def _migrate_to_v2(conn: aiosqlite.Connection) -> None:
         await conn.execute(sql)
 
 
+async def _migrate_to_v3(conn: aiosqlite.Connection) -> None:
+    """Add the index that serves reading the history of one field in time order."""
+    for sql in _SQL_CREATE_INDEXES:
+        await conn.execute(sql)
+
+
 # Maps target schema version → async migration coroutine.
 # Each function receives an open aiosqlite.Connection and must not commit.
 # To add a migration: define an async function and register it here.
@@ -129,7 +163,7 @@ async def _migrate_to_v2(conn: aiosqlite.Connection) -> None:
 #       await conn.execute("ALTER TABLE observations ADD COLUMN ...")
 #   _MIGRATIONS[3] = _migrate_to_v3
 _MigrationFn = Callable[[aiosqlite.Connection], Awaitable[None]]
-_MIGRATIONS: dict[int, _MigrationFn] = {2: _migrate_to_v2}
+_MIGRATIONS: dict[int, _MigrationFn] = {2: _migrate_to_v2, 3: _migrate_to_v3}
 
 
 def _to_blob(u: uuid.UUID) -> bytes:
@@ -374,6 +408,41 @@ class SQLiteBackend(StorageBackend):
                 _SQL_UPDATE_OBS_LAST_SEEN, (_fmt(ts), _to_blob(obs_id))
             )
             await self._maybe_commit()
+
+    async def find_entity(self, entity_id: str) -> uuid.UUID | None:
+        async with self._serialize():
+            assert self._conn is not None
+            async with self._conn.execute(_SQL_SELECT_ENTITY, (entity_id,)) as cur:
+                row = await cur.fetchone()
+            return _from_blob(row["id"]) if row is not None else None
+
+    async def get_observation_at(
+        self, entity_pk: uuid.UUID, field_name: str, ts: datetime
+    ) -> ObservationRecord | None:
+        async with self._serialize():
+            assert self._conn is not None
+            async with self._conn.execute(
+                _SQL_SELECT_OBS_AT, (_to_blob(entity_pk), field_name, _fmt(ts))
+            ) as cur:
+                row = await cur.fetchone()
+            return _row_to_record(row) if row is not None else None
+
+    async def list_observations(
+        self,
+        entity_pk: uuid.UUID,
+        field_name: str,
+        after: datetime,
+        before: datetime,
+        limit: int,
+    ) -> list[ObservationRecord]:
+        async with self._serialize():
+            assert self._conn is not None
+            async with self._conn.execute(
+                _SQL_LIST_OBS,
+                (_to_blob(entity_pk), field_name, _fmt(after), _fmt(before), limit),
+            ) as cur:
+                rows = await cur.fetchall()
+            return [_row_to_record(row) for row in rows]
 
     async def has_observations_in_range(
         self,

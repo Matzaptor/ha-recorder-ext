@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import custom_components.ha_recorder_ext.storage.postgresql as _pg_module
 from custom_components.ha_recorder_ext.storage.postgresql import PostgreSQLBackend
 
 
@@ -71,10 +72,10 @@ class TestPostgreSQLSchemaMigrations:
             await backend.initialize()
 
         executed_sql = [call.args[0] for call in conn.execute.call_args_list]
-        assert (
-            sum(sql.startswith("CREATE INDEX IF NOT EXISTS") for sql in executed_sql)
-            == 3
-        )
+        # v2 and v3 both ensure every index
+        assert sum(
+            sql.startswith("CREATE INDEX IF NOT EXISTS") for sql in executed_sql
+        ) == 2 * len(_pg_module._SQL_CREATE_INDEXES)
         assert any(sql.startswith("UPDATE schema_version") for sql in executed_sql)
 
 

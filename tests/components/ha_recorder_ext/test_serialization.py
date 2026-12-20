@@ -2,10 +2,15 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, time, timedelta
 
+import pytest
+
+from custom_components.ha_recorder_ext.storage.base import ObservationRecord
 from custom_components.ha_recorder_ext.storage.serialization import (
+    deserialize,
     serialize,
     values_equal,
 )
+from custom_components.ha_recorder_ext.storage.uuid7 import uuid7
 
 
 class TestSerialize:
@@ -137,3 +142,52 @@ class TestValuesEqual:
         a = {"value_type": "bool", "value_bool": 1}
         b = {"value_type": "bool", "value_bool": 0}
         assert not values_equal(a, b)
+
+
+class TestDeserialize:
+    @staticmethod
+    def _stored(value: object) -> ObservationRecord:
+        now = datetime(2026, 5, 6, 10, 0, tzinfo=UTC)
+        return ObservationRecord(
+            id=uuid7(),
+            entity_pk=uuid7(),
+            field_name="state",
+            first_seen=now,
+            last_seen=now,
+            **serialize(value),
+        )
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            None,
+            "heat",
+            42,
+            -3.5,
+            True,
+            False,
+            [1, "a", None],
+            {"a": [1, 2], "b": "x"},
+        ],
+    )
+    def test_value_survives_a_round_trip(self, value: object) -> None:
+        assert deserialize(self._stored(value)) == value
+
+    def test_bool_stays_a_bool(self) -> None:
+        assert deserialize(self._stored(True)) is True
+        assert deserialize(self._stored(1)) == 1
+        assert deserialize(self._stored(1)) is not True
+
+    def test_date_and_time_values_are_iso_strings(self) -> None:
+        assert deserialize(self._stored(date(2026, 5, 6))) == "2026-05-06"
+        assert deserialize(self._stored(time(10, 30))) == "10:30:00"
+        stored = self._stored(datetime(2026, 5, 6, 10, 0, tzinfo=UTC))
+        assert deserialize(stored) == "2026-05-06T10:00:00+00:00"
+
+    def test_timedelta_is_total_seconds(self) -> None:
+        assert deserialize(self._stored(timedelta(hours=1))) == 3600.0
+
+    def test_unknown_value_type_is_none(self) -> None:
+        record = self._stored("x")
+        record.value_type = "something_new"
+        assert deserialize(record) is None

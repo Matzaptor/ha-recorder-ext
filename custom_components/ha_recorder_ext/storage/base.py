@@ -56,6 +56,34 @@ class StorageBackend(ABC):
     ) -> bool: ...
 
     @abstractmethod
+    async def find_entity(self, entity_id: str) -> uuid.UUID | None:
+        """Return the key of a recorded entity, or None when it was never recorded.
+
+        Unlike get_or_create_entity this is read-only.
+        """
+
+    @abstractmethod
+    async def get_observation_at(
+        self, entity_pk: uuid.UUID, field_name: str, ts: datetime
+    ) -> ObservationRecord | None:
+        """Return the observation in effect at ts: the latest first seen at or before it."""
+
+    @abstractmethod
+    async def list_observations(
+        self,
+        entity_pk: uuid.UUID,
+        field_name: str,
+        after: datetime,
+        before: datetime,
+        limit: int,
+    ) -> list[ObservationRecord]:
+        """Return up to limit observations first seen after `after` and before `before`.
+
+        Oldest first, so a caller can page through a range by passing the
+        first_seen of the last row it received as the next `after`.
+        """
+
+    @abstractmethod
     async def close(self) -> None: ...
 
     # --- Transaction control ---

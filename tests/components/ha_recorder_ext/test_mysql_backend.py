@@ -34,7 +34,10 @@ except ImportError:
     sys.modules.setdefault("aiomysql.cursors", _cursors_stub)
 
 import custom_components.ha_recorder_ext.storage.mysql as _mysql_module
-from custom_components.ha_recorder_ext.storage.mysql import MySQLBackend
+from custom_components.ha_recorder_ext.storage.mysql import (
+    _SCHEMA_VERSION,
+    MySQLBackend,
+)
 
 # ---------------------------------------------------------------------------
 # Test constants
@@ -196,7 +199,9 @@ class TestMySQLBackend:
 
     async def test_query_timeout_raises_clear_error(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))  # schema already current
+        cur.fetchone = AsyncMock(
+            return_value=(_SCHEMA_VERSION,)
+        )  # schema already current
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -220,7 +225,9 @@ class TestMySQLBackend:
         raise, not hang: this is the failure mode a previous connection-leak
         bug in _execute() used to produce with no timeout protection at all."""
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))  # schema already current
+        cur.fetchone = AsyncMock(
+            return_value=(_SCHEMA_VERSION,)
+        )  # schema already current
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -246,7 +253,7 @@ class TestMySQLBackend:
         pk_bytes = uuid7().bytes
         cur.fetchone = AsyncMock(
             side_effect=[
-                (2,),  # schema version check during initialize()
+                (_SCHEMA_VERSION,),  # schema version check during initialize()
                 None,  # entity lookup: not found yet
                 (pk_bytes,),  # re-fetch after INSERT IGNORE
             ]
@@ -263,7 +270,9 @@ class TestMySQLBackend:
 
     async def test_initialize_no_op_when_schema_already_current(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))  # already at current version
+        cur.fetchone = AsyncMock(
+            return_value=(_SCHEMA_VERSION,)
+        )  # already at current version
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -283,12 +292,12 @@ class TestMySQLBackend:
     async def test_initialize_raises_on_missing_migration_function(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
         cur.fetchone = AsyncMock(
-            return_value=(2,)
-        )  # current is 2; integration wants 3, unregistered
+            return_value=(_SCHEMA_VERSION,)
+        )  # the integration wants one version more, with no migration registered
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
-            with patch.object(_mysql_module, "_SCHEMA_VERSION", 3):
+            with patch.object(_mysql_module, "_SCHEMA_VERSION", _SCHEMA_VERSION + 1):
                 with pytest.raises(NotImplementedError, match="No migration defined"):
                     await backend.initialize()
 
@@ -380,7 +389,9 @@ class TestMySQLBackend:
             await backend.initialize()
 
         executed_sql = [call.args[0] for call in cur.execute.call_args_list]
-        assert sum("information_schema.STATISTICS" in sql for sql in executed_sql) == 3
+        assert sum(
+            "information_schema.STATISTICS" in sql for sql in executed_sql
+        ) == len(_mysql_module._INDEX_DEFINITIONS)
         assert not any(sql.startswith("CREATE INDEX") for sql in executed_sql)
         conn.commit.assert_called_once()
 
@@ -430,7 +441,10 @@ class TestMySQLBackend:
             await backend.initialize()
 
         executed_sql = [call.args[0] for call in cur.execute.call_args_list]
-        assert sum(sql.startswith("CREATE INDEX") for sql in executed_sql) == 3
+        # the mock never reports an index as existing, and v2 and v3 both ensure them
+        assert sum(sql.startswith("CREATE INDEX") for sql in executed_sql) == (
+            2 * len(_mysql_module._INDEX_DEFINITIONS)
+        )
         assert not any(
             sql.startswith("CREATE TABLE IF NOT EXISTS observations")
             for sql in executed_sql
@@ -448,7 +462,7 @@ class TestMySQLBackend:
 
     async def test_close_releases_pool(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -461,7 +475,7 @@ class TestMySQLBackend:
 
     async def test_close_releases_active_transaction_connection(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -482,7 +496,9 @@ class TestMySQLBackend:
         cur, conn, pool, aiomysql_mock = _default_mocks()
         entity_pk = uuid7()
         # schema check → entity not found → entity found after INSERT IGNORE
-        cur.fetchone = AsyncMock(side_effect=[(2,), None, (entity_pk.bytes,)])
+        cur.fetchone = AsyncMock(
+            side_effect=[(_SCHEMA_VERSION,), None, (entity_pk.bytes,)]
+        )
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -495,7 +511,7 @@ class TestMySQLBackend:
     async def test_get_or_create_entity_returns_existing_entity(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
         entity_pk = uuid7()
-        cur.fetchone = AsyncMock(side_effect=[(2,), (entity_pk.bytes,)])
+        cur.fetchone = AsyncMock(side_effect=[(_SCHEMA_VERSION,), (entity_pk.bytes,)])
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -508,7 +524,9 @@ class TestMySQLBackend:
         """When INSERT IGNORE is a no-op (race), the pk comes from the post-insert re-fetch."""
         cur, conn, pool, aiomysql_mock = _default_mocks()
         winner_pk = uuid7()
-        cur.fetchone = AsyncMock(side_effect=[(2,), None, (winner_pk.bytes,)])
+        cur.fetchone = AsyncMock(
+            side_effect=[(_SCHEMA_VERSION,), None, (winner_pk.bytes,)]
+        )
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -520,7 +538,7 @@ class TestMySQLBackend:
     async def test_get_or_create_entity_updates_last_seen_for_existing(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
         entity_pk = uuid7()
-        cur.fetchone = AsyncMock(side_effect=[(2,), (entity_pk.bytes,)])
+        cur.fetchone = AsyncMock(side_effect=[(_SCHEMA_VERSION,), (entity_pk.bytes,)])
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -541,7 +559,7 @@ class TestMySQLBackend:
         cur, conn, pool, aiomysql_mock = _default_mocks()
         entity_pk = uuid7()
         obs = _obs(entity_pk, "state", "float", value_float=21.5)
-        cur.fetchone = AsyncMock(side_effect=[(2,), _obs_row(obs)])
+        cur.fetchone = AsyncMock(side_effect=[(_SCHEMA_VERSION,), _obs_row(obs)])
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -556,7 +574,7 @@ class TestMySQLBackend:
 
     async def test_get_latest_observation_returns_none_when_absent(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(side_effect=[(2,), None])
+        cur.fetchone = AsyncMock(side_effect=[(_SCHEMA_VERSION,), None])
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -603,7 +621,7 @@ class TestMySQLBackend:
             )
         )
         row[col_idx] = value
-        cur.fetchone = AsyncMock(side_effect=[(2,), tuple(row)])
+        cur.fetchone = AsyncMock(side_effect=[(_SCHEMA_VERSION,), tuple(row)])
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -620,7 +638,7 @@ class TestMySQLBackend:
 
     async def test_insert_observation_float(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
         entity_pk = uuid7()
         obs = _obs(entity_pk, "state", "float", value_float=21.5)
 
@@ -643,7 +661,7 @@ class TestMySQLBackend:
 
     async def test_insert_observation_str(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
         entity_pk = uuid7()
         obs = _obs(entity_pk, "state", "str", value_str="on")
 
@@ -664,7 +682,7 @@ class TestMySQLBackend:
 
     async def test_insert_observation_int(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
         entity_pk = uuid7()
         obs = _obs(entity_pk, "count", "int", value_int=99)
 
@@ -685,7 +703,7 @@ class TestMySQLBackend:
 
     async def test_insert_observation_bool(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
         entity_pk = uuid7()
         obs = _obs(entity_pk, "on", "bool", value_bool=1)
 
@@ -706,7 +724,7 @@ class TestMySQLBackend:
 
     async def test_insert_observation_json(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
         entity_pk = uuid7()
         obs = _obs(entity_pk, "attrs", "json", value_json='{"k": 1}')
 
@@ -727,7 +745,7 @@ class TestMySQLBackend:
 
     async def test_insert_observation_encodes_uuids_as_bytes(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
         entity_pk = uuid7()
         obs = _obs(entity_pk, "state", "str", value_str="x")
 
@@ -748,7 +766,7 @@ class TestMySQLBackend:
 
     async def test_insert_observation_formats_timestamps_as_utc_iso(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
         entity_pk = uuid7()
         obs = _obs(entity_pk, "state", "str", value_str="on")
 
@@ -769,7 +787,7 @@ class TestMySQLBackend:
 
     async def test_insert_observation_auto_commits_outside_transaction(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
         obs = _obs(uuid7(), "state", "float", value_float=1.0)
 
         backend = _backend()
@@ -786,7 +804,7 @@ class TestMySQLBackend:
 
     async def test_update_last_seen_issues_correct_sql(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
         obs_id = uuid7()
         ts2 = TS + timedelta(hours=1)
 
@@ -812,7 +830,9 @@ class TestMySQLBackend:
 
     async def test_has_observations_in_range_returns_true(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(side_effect=[(2,), (1,)])  # schema, then found row
+        cur.fetchone = AsyncMock(
+            side_effect=[(_SCHEMA_VERSION,), (1,)]
+        )  # schema, then found row
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -825,7 +845,7 @@ class TestMySQLBackend:
 
     async def test_has_observations_in_range_returns_false(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(side_effect=[(2,), None])
+        cur.fetchone = AsyncMock(side_effect=[(_SCHEMA_VERSION,), None])
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -841,7 +861,7 @@ class TestMySQLBackend:
     ) -> None:
         """SQL uses first_seen <= end AND last_seen >= start, so end is param[2], start is param[3]."""
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(side_effect=[(2,), None])
+        cur.fetchone = AsyncMock(side_effect=[(_SCHEMA_VERSION,), None])
         entity_pk = uuid7()
         start = TS
         end = TS + timedelta(hours=2)
@@ -868,7 +888,7 @@ class TestMySQLBackend:
 
     async def test_begin_sets_transaction_state(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -887,7 +907,7 @@ class TestMySQLBackend:
         corrupt aiomysql's wire protocol (RuntimeError: readexactly() called
         while another coroutine is already waiting for incoming data)."""
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -915,7 +935,7 @@ class TestMySQLBackend:
 
     async def test_commit_clears_transaction_state(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -930,7 +950,7 @@ class TestMySQLBackend:
 
     async def test_rollback_clears_transaction_state(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -946,7 +966,7 @@ class TestMySQLBackend:
     async def test_insert_in_transaction_does_not_call_pool_acquire(self) -> None:
         """Inside a transaction, _execute uses the dedicated conn, not pool.acquire()."""
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
         obs = _obs(uuid7(), "state", "int", value_int=42)
 
         backend = _backend()
@@ -964,7 +984,7 @@ class TestMySQLBackend:
     async def test_fetchone_in_transaction_uses_active_conn(self) -> None:
         """_fetchone in transaction mode goes through self._conn, not pool.acquire()."""
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(side_effect=[(2,), None])
+        cur.fetchone = AsyncMock(side_effect=[(_SCHEMA_VERSION,), None])
 
         backend = _backend()
         with patch.object(_mysql_module, "aiomysql", aiomysql_mock):
@@ -980,7 +1000,7 @@ class TestMySQLBackend:
 
     async def test_insert_in_transaction_does_not_auto_commit(self) -> None:
         cur, conn, pool, aiomysql_mock = _default_mocks()
-        cur.fetchone = AsyncMock(return_value=(2,))
+        cur.fetchone = AsyncMock(return_value=(_SCHEMA_VERSION,))
         obs = _obs(uuid7(), "state", "float", value_float=1.0)
 
         backend = _backend()

@@ -91,7 +91,9 @@ rules:
     comment: Entity names are set in code.
   exception-translations:
     status: todo
-    comment: The errors raised by the actions are not translatable.
+    comment: >-
+      The errors of the history actions are translatable; those of the import
+      actions are not.
   icon-translations:
     status: todo
     comment: Icons are set in code.

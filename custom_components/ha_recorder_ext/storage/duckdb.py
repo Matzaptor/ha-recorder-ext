@@ -95,6 +95,32 @@ INSERT INTO observations (
 
 _SQL_UPDATE_OBS_LAST_SEEN = "UPDATE observations SET last_seen = ? WHERE id = ?"
 
+_SQL_SELECT_OBS_COLUMNS = """
+SELECT id, entity_pk, field, value_type,
+       value_str, value_int, value_float, value_bool,
+       value_datetime, value_date, value_time, value_json,
+       first_seen, last_seen
+FROM observations
+"""
+
+_SQL_SELECT_OBS_AT = (
+    _SQL_SELECT_OBS_COLUMNS
+    + """
+WHERE entity_pk = ? AND field = ? AND first_seen <= ?
+ORDER BY first_seen DESC
+LIMIT 1
+"""
+)
+
+_SQL_LIST_OBS = (
+    _SQL_SELECT_OBS_COLUMNS
+    + """
+WHERE entity_pk = ? AND field = ? AND first_seen > ? AND first_seen < ?
+ORDER BY first_seen ASC
+LIMIT ?
+"""
+)
+
 _SQL_HAS_OBS_IN_RANGE = """
 SELECT 1 FROM observations
 WHERE entity_pk = ? AND field = ?
@@ -345,6 +371,54 @@ class DuckDBBackend(StorageBackend):
 
         await self._run_sync(_update)
         await self._maybe_commit()
+
+    async def find_entity(self, entity_id: str) -> uuid.UUID | None:
+        conn = self._conn
+        assert conn is not None
+
+        def _select() -> tuple[Any, ...] | None:
+            row: tuple[Any, ...] | None = conn.execute(
+                _SQL_SELECT_ENTITY, [entity_id]
+            ).fetchone()
+            return row
+
+        row = await self._run_sync(_select)
+        return _from_blob(bytes(row[0])) if row is not None else None
+
+    async def get_observation_at(
+        self, entity_pk: uuid.UUID, field_name: str, ts: datetime
+    ) -> ObservationRecord | None:
+        conn = self._conn
+        assert conn is not None
+        params = [_to_blob(entity_pk), field_name, _fmt(ts)]
+
+        def _select() -> tuple[Any, ...] | None:
+            row: tuple[Any, ...] | None = conn.execute(
+                _SQL_SELECT_OBS_AT, params
+            ).fetchone()
+            return row
+
+        row = await self._run_sync(_select)
+        return _row_to_record(row) if row is not None else None
+
+    async def list_observations(
+        self,
+        entity_pk: uuid.UUID,
+        field_name: str,
+        after: datetime,
+        before: datetime,
+        limit: int,
+    ) -> list[ObservationRecord]:
+        conn = self._conn
+        assert conn is not None
+        params = [_to_blob(entity_pk), field_name, _fmt(after), _fmt(before), limit]
+
+        def _select() -> list[tuple[Any, ...]]:
+            rows: list[tuple[Any, ...]] = conn.execute(_SQL_LIST_OBS, params).fetchall()
+            return rows
+
+        rows = await self._run_sync(_select)
+        return [_row_to_record(row) for row in rows]
 
     async def has_observations_in_range(
         self,

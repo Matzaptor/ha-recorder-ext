@@ -9,6 +9,23 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Schema version 3: a migration adds one index to `observations` the first time the new version
+starts. It is created while Home Assistant starts, so the first start can take a little longer on a
+large database.
+
+### Added
+
+- **`ha_recorder_ext.get_history` and `ha_recorder_ext.get_attribute_history` actions** read the
+  recorded history of one entity, as its state or as one attribute, between two points in time
+  ([#111](https://github.com/Matzaptor/ha-recorder-ext/issues/111)). Unlike `recorder.get_history`
+  they go back as far as the data is kept, return attributes, report the total number of changes
+  and a summary of the whole period (first and last value; minimum, maximum and time-weighted
+  average for numbers; time in each value otherwise), can be paged with `next_start`, and can be
+  called by users who are not administrators, within the entities they may read. They work on
+  SQLite, MySQL/MariaDB and PostgreSQL. See *Reading the recorded history* in the README.
+- Index `idx_obs_entity_field_first` on `observations (entity_pk, field, first_seen)`, which the
+  history actions use to read one field in time order.
+
 ---
 
 ## [2.5.4] — 2026-12-16

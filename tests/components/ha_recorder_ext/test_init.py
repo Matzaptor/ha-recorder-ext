@@ -3,16 +3,18 @@ from __future__ import annotations
 import asyncio
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 import sqlite3
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Context, HomeAssistant
-from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.exceptions import ServiceValidationError, Unauthorized, UnknownUser
 from homeassistant.helpers import issue_registry as ir
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+import voluptuous as vol
 
 from custom_components.ha_recorder_ext.const import (
     CONF_DB_PATH,
@@ -28,9 +30,15 @@ from custom_components.ha_recorder_ext.const import (
     DEFAULT_FAILED_FLUSH_THRESHOLD,
     DOMAIN,
     ISSUE_RECORDING_FAILING,
+    SERVICE_GET_ATTRIBUTE_HISTORY,
+    SERVICE_GET_HISTORY,
     SERVICE_IMPORT_FROM_EXTERNAL_DB,
     SERVICE_IMPORT_FROM_RECORDER,
 )
+from custom_components.ha_recorder_ext.storage.base import ObservationRecord
+from custom_components.ha_recorder_ext.storage.serialization import serialize
+from custom_components.ha_recorder_ext.storage.sqlite import SQLiteBackend
+from custom_components.ha_recorder_ext.storage.uuid7 import uuid7
 
 
 def _make_entry(hass: HomeAssistant, **overrides) -> MockConfigEntry:
@@ -1134,3 +1142,234 @@ class TestFlushHealth:
     ) -> None:
         coordinator = await self._setup(hass, _mock_backend())
         assert coordinator.failed_flush_threshold == DEFAULT_FAILED_FLUSH_THRESHOLD
+
+
+_NOW = datetime(2026, 5, 6, 12, 0, 0, tzinfo=UTC)
+
+
+def _minutes_ago(minutes: float) -> datetime:
+    return _NOW - timedelta(minutes=minutes)
+
+
+@pytest.fixture
+async def history_entry(hass: HomeAssistant, tmp_path: Path):
+    """A set-up entry on a real SQLite database holding some history."""
+    backend = SQLiteBackend(tmp_path / "history.db")
+    with (
+        patch("custom_components.ha_recorder_ext.create_backend", return_value=backend),
+        patch(
+            "custom_components.ha_recorder_ext.history_service.dt_util.utcnow",
+            return_value=_NOW,
+        ),
+    ):
+        entry = _make_entry(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        pk = await backend.get_or_create_entity("climate.room", "climate", _NOW)
+        for field, minute, value in (
+            ("state", 120, "heat"),
+            ("state", 60, "off"),
+            ("current_temperature", 120, 20.0),
+            ("current_temperature", 90, 21.5),
+        ):
+            await backend.insert_observation(
+                ObservationRecord(
+                    id=uuid7(),
+                    entity_pk=pk,
+                    field_name=field,
+                    first_seen=_minutes_ago(minute),
+                    last_seen=_minutes_ago(minute),
+                    **serialize(value),
+                )
+            )
+        yield entry
+        await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def _history(
+    hass: HomeAssistant,
+    service: str = SERVICE_GET_HISTORY,
+    context: Context | None = None,
+    **data: object,
+) -> dict:
+    data.setdefault("entity_id", "climate.room")
+    data.setdefault("start_time", _minutes_ago(180).isoformat())
+    response = await hass.services.async_call(
+        DOMAIN,
+        service,
+        data,
+        blocking=True,
+        return_response=True,
+        context=context,
+    )
+    assert response is not None
+    return response
+
+
+class TestHistoryServices:
+    async def test_state_history(self, hass: HomeAssistant, history_entry) -> None:
+        response = await _history(hass)
+
+        assert response == {
+            "items": [
+                {
+                    "start": _minutes_ago(120).isoformat(),
+                    "end": _minutes_ago(60).isoformat(),
+                    "state": "heat",
+                },
+                {
+                    "start": _minutes_ago(60).isoformat(),
+                    "end": _NOW.isoformat(),
+                    "state": "off",
+                },
+            ],
+            "total": 2,
+            "summary": {
+                "first": "heat",
+                "last": "off",
+                "time_in_value": {"heat": 3600.0, "off": 3600.0},
+            },
+        }
+
+    async def test_attribute_history(self, hass: HomeAssistant, history_entry) -> None:
+        response = await _history(
+            hass, SERVICE_GET_ATTRIBUTE_HISTORY, attribute="current_temperature"
+        )
+
+        assert [(i["value"], i["start"]) for i in response["items"]] == [
+            (20.0, _minutes_ago(120).isoformat()),
+            (21.5, _minutes_ago(90).isoformat()),
+        ]
+        assert response["summary"]["min"] == 20.0
+        assert response["summary"]["max"] == 21.5
+        assert "next_start" not in response
+
+    async def test_paging_returns_next_start(
+        self, hass: HomeAssistant, history_entry
+    ) -> None:
+        first = await _history(hass, limit=1)
+
+        assert [i["state"] for i in first["items"]] == ["heat"]
+        assert first["total"] == 2
+        assert first["next_start"] == _minutes_ago(60).isoformat()
+
+        second = await _history(hass, limit=1, start_time=first["next_start"])
+
+        assert [i["state"] for i in second["items"]] == ["off"]
+        assert "next_start" not in second
+
+    async def test_end_time_in_the_future_stops_at_now(
+        self, hass: HomeAssistant, history_entry
+    ) -> None:
+        response = await _history(hass, end_time=(_NOW + timedelta(days=1)).isoformat())
+
+        assert response["items"][-1]["end"] == _NOW.isoformat()
+
+    async def test_a_time_without_offset_is_read_in_the_home_assistant_zone(
+        self, hass: HomeAssistant, history_entry
+    ) -> None:
+        await hass.config.async_set_time_zone("Europe/Rome")  # UTC+2 in May
+
+        response = await _history(hass, start_time="2026-05-06 11:00:00")
+
+        # 11:00 in Rome is 09:00 UTC, before the first recording at 10:00 UTC.
+        # Read as UTC it would be 11:00 and the first item would start there.
+        assert response["items"][0]["start"] == _minutes_ago(120).isoformat()
+
+    async def test_services_are_removed_on_unload(
+        self, hass: HomeAssistant, history_entry
+    ) -> None:
+        for service in (SERVICE_GET_HISTORY, SERVICE_GET_ATTRIBUTE_HISTORY):
+            assert hass.services.has_service(DOMAIN, service)
+
+        assert await hass.config_entries.async_unload(history_entry.entry_id)
+
+        for service in (SERVICE_GET_HISTORY, SERVICE_GET_ATTRIBUTE_HISTORY):
+            assert not hass.services.has_service(DOMAIN, service)
+
+    async def test_an_entity_never_recorded_is_an_error(
+        self, hass: HomeAssistant, history_entry
+    ) -> None:
+        with pytest.raises(ServiceValidationError) as err:
+            await _history(hass, entity_id="sensor.unknown")
+
+        assert err.value.translation_key == "entity_not_recorded"
+
+    async def test_a_start_in_the_future_is_an_error(
+        self, hass: HomeAssistant, history_entry
+    ) -> None:
+        with pytest.raises(ServiceValidationError) as err:
+            await _history(hass, start_time=(_NOW + timedelta(minutes=1)).isoformat())
+
+        assert err.value.translation_key == "start_time_in_future"
+
+    async def test_an_end_not_after_the_start_is_an_error(
+        self, hass: HomeAssistant, history_entry
+    ) -> None:
+        start = _minutes_ago(30).isoformat()
+        with pytest.raises(ServiceValidationError) as err:
+            await _history(hass, start_time=start, end_time=start)
+
+        assert err.value.translation_key == "end_time_not_after_start_time"
+
+    @pytest.mark.parametrize("limit", [0, 1001, "many"])
+    async def test_the_limit_is_bounded(
+        self, hass: HomeAssistant, history_entry, limit: object
+    ) -> None:
+        with pytest.raises(vol.Invalid):
+            await _history(hass, limit=limit)
+
+    async def test_the_attribute_is_required_for_attribute_history(
+        self, hass: HomeAssistant, history_entry
+    ) -> None:
+        with pytest.raises(vol.Invalid):
+            await _history(hass, SERVICE_GET_ATTRIBUTE_HISTORY)
+
+    async def test_a_call_without_a_user_is_allowed(
+        self, hass: HomeAssistant, history_entry
+    ) -> None:
+        assert (await _history(hass, context=Context()))["total"] == 2
+
+    async def test_a_non_admin_user_can_read(
+        self, hass: HomeAssistant, history_entry
+    ) -> None:
+        await hass.auth.async_create_user("Owner", group_ids=[GROUP_ID_ADMIN])
+        user = await hass.auth.async_create_user("Guest", group_ids=[GROUP_ID_USER])
+        assert not user.is_admin
+
+        response = await _history(hass, context=Context(user_id=user.id))
+
+        assert response["total"] == 2
+
+    async def test_a_user_who_may_not_read_the_entity_is_refused(
+        self, hass: HomeAssistant, history_entry
+    ) -> None:
+        user = MagicMock()
+        user.permissions.check_entity.return_value = False
+        with (
+            patch.object(hass.auth, "async_get_user", AsyncMock(return_value=user)),
+            pytest.raises(Unauthorized),
+        ):
+            await _history(hass, context=Context(user_id="some-user"))
+
+        user.permissions.check_entity.assert_called_once_with("climate.room", "read")
+
+    async def test_an_unknown_user_is_refused(
+        self, hass: HomeAssistant, history_entry
+    ) -> None:
+        with pytest.raises(UnknownUser):
+            await _history(hass, context=Context(user_id="nobody"))
+
+    async def test_a_refused_user_learns_nothing_about_the_entity(
+        self, hass: HomeAssistant, history_entry
+    ) -> None:
+        """The permission check comes before the lookup of the entity."""
+        user = MagicMock()
+        user.permissions.check_entity.return_value = False
+        with (
+            patch.object(hass.auth, "async_get_user", AsyncMock(return_value=user)),
+            pytest.raises(Unauthorized),
+        ):
+            await _history(
+                hass, entity_id="sensor.unknown", context=Context(user_id="u")
+            )

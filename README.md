@@ -236,6 +236,66 @@ The integration exposes diagnostics data under **Settings → Devices & Services
 | `coordinator` | `last_error_type` | Exception class of the last write error, or `null` |
 | `coordinator` | `last_error_at` | UTC ISO 8601 timestamp of the last write error, or `null` |
 
+## Reading the recorded history
+
+Two actions return how one entity changed over a period, from the history this integration recorded. They are meant for scripts, voice assistants and dashboards that need to answer questions about the past ("how high did the temperature get on the 3rd?", "when was the light turned on?") and work where `recorder.get_history` does not: they go back as far as the data is kept (the built-in recorder keeps 10 days by default), they can return attributes, they report a total and a summary, and they can be called by users who are not administrators.
+
+- `ha_recorder_ext.get_history` returns the **state** of one entity.
+- `ha_recorder_ext.get_attribute_history` returns one **attribute** of one entity, for example `current_temperature` of a thermostat.
+
+Both only return a response, so call them with `response_variable` from a script or template:
+
+```yaml
+action: ha_recorder_ext.get_history
+data:
+  entity_id: sensor.living_room_temperature
+  start_time: "2026-12-03 00:00:00"
+  end_time: "2026-12-04 00:00:00"
+response_variable: history
+```
+
+### Parameters
+
+| Parameter | Required | Description |
+|---|---|---|
+| `entity_id` | yes | One entity. It must have been recorded by this integration. |
+| `attribute` | `get_attribute_history` only | The name of the attribute. |
+| `start_time` | yes | Start of the period. A time without a UTC offset is read in the Home Assistant time zone. It cannot be in the future. |
+| `end_time` | no | End of the period, after `start_time`. Defaults to now and is never later than now. |
+| `limit` | no | The most items to return: 300 by default, 1000 at most. |
+
+### Response
+
+```yaml
+items:
+  - start: "2026-12-03T06:10:00+00:00"
+    end: "2026-12-03T17:42:11+00:00"
+    state: "20.5"          # "value" for get_attribute_history
+  # ...
+total: 412
+next_start: "2026-12-03T18:05:00+00:00"   # only when there are more items
+summary:
+  first: "20.5"
+  last: "19.0"
+  min: 17.5
+  max: 23.0
+  time_weighted_average: 20.31
+```
+
+- `items` are oldest first. A state is returned as the text Home Assistant stores; an attribute keeps its type (number, boolean, text, list, object, or `null`).
+- Each item is valid until the next one starts, as in Home Assistant itself, so `end` is the `start` of the next item and the last item ends at `end_time` (or now). The first item starts at `start_time` when a value was already in effect then; nothing is reported for the time before the entity was first recorded. The integration cannot tell a value that did not change from a time it was not recording, so a period when Home Assistant was stopped is covered by the value before it.
+- `total` counts the items of the whole period, not only the page. When it is larger than `limit`, `next_start` is present: pass it as `start_time` to get the next page. Each page has its own `total` and `summary`, covering the period from its `start_time`.
+- `summary` covers the whole period whatever the page. For a numeric field it holds `min`, `max` and `time_weighted_average`; a field counts as numeric when every value is a finite number, apart from `unknown`, `unavailable` and `null`, which weigh nothing. For any other field it holds `time_in_value`, the seconds spent in each value, for the 50 values with the most time. It always holds `first` and `last`. It is empty when nothing was recorded in the period.
+- Consecutive records with the same value are merged into one item.
+
+### Permissions
+
+The actions can be called by any user who may read the entity: an administrator, or a user whose permissions include it. They take no path, host or credential, which is why, unlike the import actions, they do not need an administrator. Calls from automations and scripts are not checked.
+
+### Cost
+
+The total and the summary are computed while reading the whole period, a page of rows at a time, so memory does not grow with the length of the period but the time to answer does. On a Raspberry Pi class machine with SQLite, a day of a sensor that changes every 45 seconds (about 2,000 items) answers in a fraction of a second, while 100,000 items take a few seconds. Ask for the period you need rather than the whole history.
+
 ## Importing historical data from the HA Recorder
 
 If you have months or years of history in the built-in HA Recorder, you can backfill ha_recorder_ext using the **Import from Recorder** service.
@@ -327,4 +387,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for branch and commit conventions, develo
 
 The integration runs entirely inside the Home Assistant process and stores data locally. No data is sent anywhere except to the database you configure. Do not commit database files, `.env` files, or HA tokens to version control. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
-The `import_from_recorder` and `import_from_external_db` services require an administrator: they can read arbitrary database files and connect to arbitrary hosts, so Home Assistant rejects calls made by non-admin users. Automations and scripts are not affected.
+The `import_from_recorder` and `import_from_external_db` services require an administrator: they can read arbitrary database files and connect to arbitrary hosts, so Home Assistant rejects calls made by non-admin users. Automations and scripts are not affected. The history actions (`get_history` and `get_attribute_history`) are open to every user who may read the entity: they take no path, host or credential.

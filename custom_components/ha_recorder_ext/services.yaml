@@ -206,3 +206,104 @@ import_from_external_db:
       selector:
         text:
           multiple: true
+
+get_history:
+  name: Get history
+  description: >
+    Return how the state of one entity changed over a period, from the
+    history recorded by ha_recorder_ext. Unlike recorder.get_history it goes
+    back as far as the data is kept, reports the total number of changes with
+    a summary of the whole period, can be paged, and can be called by users who
+    are not administrators, within the entities they may read. The response
+    holds "items" (start, end and state, oldest first), "total", "summary" and,
+    only when there are more items, "next_start": pass it as start_time to get
+    the next page. Each item ends where the next one starts; the last one ends
+    at end_time, or now.
+  fields:
+    entity_id:
+      name: Entity
+      description: The entity to read.
+      required: true
+      example: sensor.living_room_temperature
+      selector:
+        entity:
+    start_time:
+      name: Start time
+      description: >
+        Start of the period. A time without a UTC offset is read in the Home
+        Assistant time zone.
+      required: true
+      example: "2026-12-03 00:00:00"
+      selector:
+        datetime:
+    end_time:
+      name: End time
+      description: End of the period. Defaults to now.
+      required: false
+      example: "2026-12-04 00:00:00"
+      selector:
+        datetime:
+    limit:
+      name: Limit
+      description: >
+        The most items to return. The total and the summary always cover the
+        whole period.
+      required: false
+      default: 300
+      selector:
+        number:
+          min: 1
+          max: 1000
+          mode: box
+
+get_attribute_history:
+  name: Get attribute history
+  description: >
+    Return how one attribute of an entity changed over a period, such as the
+    current temperature of a thermostat, from the history recorded by
+    ha_recorder_ext. It works like get_history, but each item holds the "value"
+    of the attribute instead of the state. Callable by users who are not
+    administrators, within the entities they may read.
+  fields:
+    entity_id:
+      name: Entity
+      description: The entity to read.
+      required: true
+      example: climate.living_room
+      selector:
+        entity:
+    attribute:
+      name: Attribute
+      description: The name of the attribute to read.
+      required: true
+      example: current_temperature
+      selector:
+        text:
+    start_time:
+      name: Start time
+      description: >
+        Start of the period. A time without a UTC offset is read in the Home
+        Assistant time zone.
+      required: true
+      example: "2026-12-03 00:00:00"
+      selector:
+        datetime:
+    end_time:
+      name: End time
+      description: End of the period. Defaults to now.
+      required: false
+      example: "2026-12-04 00:00:00"
+      selector:
+        datetime:
+    limit:
+      name: Limit
+      description: >
+        The most items to return. The total and the summary always cover the
+        whole period.
+      required: false
+      default: 300
+      selector:
+        number:
+          min: 1
+          max: 1000
+          mode: box
