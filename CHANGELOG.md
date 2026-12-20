@@ -9,9 +9,32 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+---
+
+## [2.6.0] — 2026-12-20
+
 Schema version 3: a migration adds one index to `observations` the first time the new version
-starts. It is created while Home Assistant starts, so the first start can take a little longer on a
-large database.
+starts. It is created while Home Assistant starts and setup waits for it. On a large database this
+takes minutes (about 7 minutes for 10 million rows on a Raspberry Pi 4 with an SD card), so create
+it beforehand and the migration will only record the new version. On MySQL/MariaDB:
+
+```sql
+CREATE INDEX IF NOT EXISTS idx_obs_entity_field_first
+  ON observations (entity_pk, field(64), first_seen) ALGORITHM=INPLACE LOCK=NONE;
+```
+
+On MySQL/MariaDB the build writes sort files to the server's temporary directory. If that is too
+small (a 64 MB `tmpfs` is, for a large table) the statement fails with `Temporary file write
+failure`. The integration then still starts: it logs a warning with the statement and the history
+actions stay slow until the index exists. Point `tmpdir` at a directory on disk, or create the index
+from a server with room, and run the statement again.
+
+On PostgreSQL:
+
+```sql
+CREATE INDEX IF NOT EXISTS idx_obs_entity_field_first
+  ON observations (entity_pk, field, first_seen);
+```
 
 ### Added
 
@@ -798,7 +821,8 @@ A second import service, `import_from_external_db`, brings in history from an ex
 - GitHub Actions CI matrix: Python 3.12, 3.13, 3.14
 - 59 automated tests covering config flow, serialization, storage, deduplication, migrations, lifecycle, filters, and graceful shutdown
 
-[Unreleased]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.4...HEAD
+[Unreleased]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.4...v2.6.0
 [2.5.4]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.3...v2.5.4
 [2.5.3]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.2...v2.5.3
 [2.5.2]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.1...v2.5.2
