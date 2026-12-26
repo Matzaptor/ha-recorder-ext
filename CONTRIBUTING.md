@@ -39,10 +39,10 @@ Home Assistant instance.
 | `tests (minimum)` | the oldest Home Assistant declared in `hacs.json` | yes |
 | `backends (...)` | real database servers and coverage | yes |
 | `hassfest`, `hacs` | integration metadata | yes |
-| `tests (beta)` | the newest Home Assistant, betas included; also runs daily | no |
+| `tests (beta)` | the newest Home Assistant, betas included; runs daily, not on pull requests | no |
 | CodeQL | security analysis | no |
 
-A red `tests (beta)` does not block a merge or a release, but look into it before that version of
+A red `tests (beta)` blocks nothing, but look into it before that version of
 Home Assistant is published.
 
 When you raise the minimum, change `hacs.json` and `requirements-test-minimum.txt` together.
