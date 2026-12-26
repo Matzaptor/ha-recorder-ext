@@ -1,0 +1,7 @@
+# The oldest Home Assistant declared in hacs.json. Keep the two in step.
+# No test package was published for 2026.3.0: this is the one for 2026.3.1, and
+# the workflow then installs homeassistant==2026.3.0 over it.
+pytest-homeassistant-custom-component==0.13.317
+aiosqlite>=0.19.0
+# The version Home Assistant 2026.3.0 uses
+habluetooth==5.8.0

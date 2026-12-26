@@ -30,6 +30,23 @@ pytest tests/ -v
 All of them must pass. Add or update tests whenever you change behavior. No test needs a running
 Home Assistant instance.
 
+### Checks in CI
+
+| Check | What it verifies | Required to merge |
+|---|---|---|
+| `lint` | style and types | yes |
+| `tests (stable)` | the Home Assistant in `requirements-test.txt` | yes |
+| `tests (minimum)` | the oldest Home Assistant declared in `hacs.json` | yes |
+| `backends (...)` | real database servers and coverage | yes |
+| `hassfest`, `hacs` | integration metadata | yes |
+| `tests (beta)` | the newest Home Assistant, betas included; also runs daily | no |
+| CodeQL | security analysis | no |
+
+A red `tests (beta)` does not block a merge or a release, but look into it before that version of
+Home Assistant is published.
+
+When you raise the minimum, change `hacs.json` and `requirements-test-minimum.txt` together.
+
 ### Database servers
 
 The storage contract tests (`test_backend_contract.py`) run on SQLite by default. CI also runs

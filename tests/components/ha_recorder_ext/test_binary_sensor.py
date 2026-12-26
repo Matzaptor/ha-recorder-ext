@@ -8,7 +8,6 @@ import uuid
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_recorder_ext import RecorderCoordinator
 from custom_components.ha_recorder_ext.const import (
@@ -18,6 +17,7 @@ from custom_components.ha_recorder_ext.const import (
     DEFAULT_FAILED_FLUSH_THRESHOLD,
     DOMAIN,
 )
+from tests.common import MockConfigEntry
 
 _ENTITY_RECORDING = "binary_sensor.ha_external_recorder_recording"
 _ENTITY_IMPORT = "binary_sensor.ha_external_recorder_import_in_progress"
