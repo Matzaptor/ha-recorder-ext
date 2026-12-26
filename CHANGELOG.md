@@ -11,6 +11,18 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [2.7.0] — 2026-12-26
+
+### Changed
+
+- **Home Assistant 2026.3.0 or later is now required** (previously 2025.8.0). Home Assistant runs on
+  Python 3.14 since 2026.3, and that is what the integration is tested on. On an older version,
+  stay on 2.6.0.
+- Tests use `pytest-homeassistant`, the test package published by Home Assistant, on Python 3.14
+  only. No change in behaviour compared with 2.6.0.
+
+---
+
 ## [2.6.0] — 2026-12-20
 
 Schema version 3: a migration adds one index to `observations` the first time the new version
@@ -833,7 +845,8 @@ A second import service, `import_from_external_db`, brings in history from an ex
 - GitHub Actions CI matrix: Python 3.12, 3.13, 3.14
 - 59 automated tests covering config flow, serialization, storage, deduplication, migrations, lifecycle, filters, and graceful shutdown
 
-[Unreleased]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.7.0...HEAD
+[2.7.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.4...v2.6.0
 [2.5.4]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.3...v2.5.4
 [2.5.3]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.2...v2.5.3

@@ -8,7 +8,7 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Development setup
 
-Python 3.14 is needed for the checks that run in CI.
+Python 3.14.2 or later is needed, as for Home Assistant itself.
 
 ```bash
 git clone https://github.com/Matzaptor/ha-recorder-ext.git
