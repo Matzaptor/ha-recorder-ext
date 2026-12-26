@@ -3,3 +3,6 @@ pytest-asyncio>=0.23
 pytest-homeassistant-custom-component
 aiosqlite>=0.19.0
 mypy>=1.5
+# habluetooth 10 removed `util.recover_adapter`, which the Home Assistant test
+# package still patches. Nothing else caps it, so the 3.14 tests all error.
+habluetooth<10; python_version >= "3.14"
