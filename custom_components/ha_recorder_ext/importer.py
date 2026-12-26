@@ -130,10 +130,11 @@ class RecorderImporter:
         def _query() -> list[str]:
             with recorder.get_session() as session:
                 return [
-                    row[0]
-                    for row in session.execute(
+                    entity_id
+                    for entity_id in session.execute(
                         select(distinct(StatesMeta.entity_id))
-                    ).fetchall()
+                    ).scalars()
+                    if entity_id is not None
                 ]
 
         return await recorder.async_add_executor_job(_query)
