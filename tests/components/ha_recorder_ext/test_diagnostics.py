@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import uuid
 
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant.common import MockConfigEntry
+from tests.common import MockConfigEntry
 
 from custom_components.ha_recorder_ext.const import (
     CONF_DB_PATH,

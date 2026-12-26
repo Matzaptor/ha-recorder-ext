@@ -9,6 +9,10 @@ updates:
     # Keep the minimum versions: the Home Assistant test package pins what it needs,
     # so raising them only creates conflicts. Exact pins are still updated.
     versioning-strategy: increase-if-necessary
+    ignore:
+      # Matches the minimum Home Assistant in hacs.json: changed by hand only
+      - dependency-name: pytest-homeassistant-custom-component
+      - dependency-name: habluetooth
     groups:
       # The Home Assistant test package pins many of the other dependencies
       python:
