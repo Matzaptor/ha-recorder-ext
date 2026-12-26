@@ -1,9 +1,9 @@
 name: Beta
 
-# Early warning against the next Home Assistant. Not a required check, and kept
-# out of the Tests workflow so that a broken beta cannot block a release.
+# Early warning against the next Home Assistant. Kept out of the pull request
+# checks and of the Tests workflow: a broken beta must not block a merge or a
+# release, and it is not caused by the change under review.
 on:
-  pull_request:
   schedule:
     - cron: "30 5 * * *"
   workflow_dispatch:
