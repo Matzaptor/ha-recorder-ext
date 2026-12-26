@@ -13,7 +13,6 @@ from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError, Unauthorized, UnknownUser
 from homeassistant.helpers import issue_registry as ir
 import pytest
-from tests.common import MockConfigEntry
 import voluptuous as vol
 
 from custom_components.ha_recorder_ext.const import (
@@ -39,6 +38,7 @@ from custom_components.ha_recorder_ext.storage.base import ObservationRecord
 from custom_components.ha_recorder_ext.storage.serialization import serialize
 from custom_components.ha_recorder_ext.storage.sqlite import SQLiteBackend
 from custom_components.ha_recorder_ext.storage.uuid7 import uuid7
+from tests.common import MockConfigEntry
 
 
 def _make_entry(hass: HomeAssistant, **overrides) -> MockConfigEntry:

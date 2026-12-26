@@ -8,7 +8,6 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
 import pytest
-from tests.common import MockConfigEntry
 
 from custom_components.ha_recorder_ext.const import (
     CONF_DB_HOST,
@@ -37,6 +36,7 @@ from custom_components.ha_recorder_ext.const import (
     DEFAULT_QUEUE_MAX_SIZE,
     DOMAIN,
 )
+from tests.common import MockConfigEntry
 
 # ---------------------------------------------------------------------------
 # Helpers
