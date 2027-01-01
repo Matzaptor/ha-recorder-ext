@@ -1514,6 +1514,35 @@ class TestEntityRename:
         assert isinstance(coordinator._queue.get_nowait(), _Rename)
         await coordinator.stop()
 
+    async def test_rename_goes_ahead_of_states_already_under_the_new_id(
+        self, hass: HomeAssistant
+    ) -> None:
+        coordinator = await self._setup(hass, _mock_backend())
+        # Left by an earlier entity that had the same entity_id
+        before = _StateSnapshot(
+            "sensor.new", "1", {}, datetime.now(UTC) - timedelta(minutes=1)
+        )
+        after = _StateSnapshot(
+            "sensor.new", "2", {}, datetime.now(UTC) + timedelta(minutes=1)
+        )
+        coordinator._queue.put_nowait(before)
+        coordinator._queue.put_nowait(after)
+
+        hass.bus.async_fire(
+            er.EVENT_ENTITY_REGISTRY_UPDATED,
+            {
+                "action": "update",
+                "old_entity_id": "sensor.old",
+                "entity_id": "sensor.new",
+                "changes": {},
+            },
+        )
+        await hass.async_block_till_done()
+
+        queued = [coordinator._queue.get_nowait() for _ in range(3)]
+        assert queued == [before, _Rename("sensor.old", "sensor.new"), after]
+        await coordinator.stop()
+
     async def test_rename_of_an_own_entity_keeps_it_unrecorded(
         self, hass: HomeAssistant
     ) -> None:

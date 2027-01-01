@@ -614,15 +614,39 @@ class RecorderCoordinator:
         if entity_id in self._own_entity_ids:
             self._own_entity_ids.add(new_entity_id)
             return
-        try:
-            self._queue.put_nowait(_Rename(entity_id, new_entity_id))
-        except asyncio.QueueFull:
+        self._queue_rename(_Rename(entity_id, new_entity_id), event.time_fired)
+
+    @callback
+    def _queue_rename(self, rename: _Rename, renamed_at: datetime) -> None:
+        """Queue a rename ahead of what was reported under the new entity_id.
+
+        Some versions of Home Assistant report the state under the new
+        entity_id before they tell this listener about the rename.
+        """
+        if self._queue.full():
             _LOGGER.warning(
                 "Observation queue full, the history of %s will not follow "
                 "its rename to %s",
-                entity_id,
-                new_entity_id,
+                rename.entity_id,
+                rename.new_entity_id,
             )
+            return
+        queued: list[_StateSnapshot | _Rename] = []
+        while not self._queue.empty():
+            queued.append(self._queue.get_nowait())
+        position = next(
+            (
+                index
+                for index, item in enumerate(queued)
+                if isinstance(item, _StateSnapshot)
+                and item.entity_id == rename.new_entity_id
+                and item.ts >= renamed_at
+            ),
+            len(queued),
+        )
+        queued.insert(position, rename)
+        for item in queued:
+            self._queue.put_nowait(item)
 
     @callback
     def _on_ha_stop(self, event: Event) -> None:
