@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum, auto
 import uuid
 
 
@@ -24,6 +25,16 @@ class ObservationRecord:
     value_date: str | None = None  # YYYY-MM-DD
     value_time: str | None = None  # HH:MM:SS[.ffffff]
     value_json: str | None = None  # JSON-encoded string
+
+
+class RenameResult(Enum):
+    """What rename_entity did."""
+
+    RENAMED = auto()
+    # The old entity_id has no history: nothing to move
+    NOT_RECORDED = auto()
+    # The new entity_id already has history: both are left as they are
+    TARGET_EXISTS = auto()
 
 
 class StorageBackend(ABC):
@@ -54,6 +65,14 @@ class StorageBackend(ABC):
         start: datetime,
         end: datetime,
     ) -> bool: ...
+
+    @abstractmethod
+    async def rename_entity(self, entity_id: str, new_entity_id: str) -> RenameResult:
+        """Give a recorded entity a new entity_id, keeping its history.
+
+        Histories are never merged: when new_entity_id is already recorded
+        nothing changes. The domain of an entity cannot change.
+        """
 
     @abstractmethod
     async def find_entity(self, entity_id: str) -> uuid.UUID | None:

@@ -24,11 +24,16 @@ import uuid
 from homeassistant.core import HomeAssistant
 import pytest
 
-from custom_components.ha_recorder_ext import RecorderCoordinator, _StateSnapshot
+from custom_components.ha_recorder_ext import (
+    RecorderCoordinator,
+    _Rename,
+    _StateSnapshot,
+)
 from custom_components.ha_recorder_ext.const import CONF_FLUSH_INTERVAL
 from custom_components.ha_recorder_ext.history import read_history
 from custom_components.ha_recorder_ext.storage.base import (
     ObservationRecord,
+    RenameResult,
     StorageBackend,
 )
 from custom_components.ha_recorder_ext.storage.sqlite import SQLiteBackend
@@ -285,6 +290,60 @@ class TestBackendContract:
 
         assert await backend.get_latest_observation(pk, "state") is not None
         assert await backend.has_observations_in_range(pk, "state", _T0, _T0)
+
+    async def test_rename_moves_the_history(self, database: Database) -> None:
+        backend = await database.open()
+        pk = await backend.get_or_create_entity("sensor.old", "sensor", _T0)
+        await backend.insert_observation(_observation(pk, "1", _T0))
+
+        result = await backend.rename_entity("sensor.old", "sensor.new")
+
+        assert result is RenameResult.RENAMED
+        assert await backend.find_entity("sensor.old") is None
+        assert await backend.find_entity("sensor.new") == pk
+        assert await _stored_states(database) == [("sensor.new", "1")]
+
+    async def test_rename_never_merges_two_histories(self, database: Database) -> None:
+        backend = await database.open()
+        for entity_id, value in (("sensor.old", "1"), ("sensor.new", "2")):
+            pk = await backend.get_or_create_entity(entity_id, "sensor", _T0)
+            await backend.insert_observation(_observation(pk, value, _T0))
+
+        result = await backend.rename_entity("sensor.old", "sensor.new")
+
+        assert result is RenameResult.TARGET_EXISTS
+        assert await _stored_states(database) == [
+            ("sensor.new", "2"),
+            ("sensor.old", "1"),
+        ]
+
+    async def test_rename_of_an_unrecorded_entity_creates_nothing(
+        self, database: Database
+    ) -> None:
+        backend = await database.open()
+
+        result = await backend.rename_entity("sensor.old", "sensor.new")
+
+        assert result is RenameResult.NOT_RECORDED
+        assert await backend.find_entity("sensor.new") is None
+
+    async def test_history_stays_in_one_piece_across_a_rename(
+        self, database: Database, hass: HomeAssistant
+    ) -> None:
+        backend = await database.open()
+        coordinator = RecorderCoordinator(hass, backend, {}, {CONF_FLUSH_INTERVAL: 60})
+        later = _T0 + timedelta(minutes=1)
+        await _flush(coordinator, _snapshot("sensor.old", "1", _T0))
+
+        coordinator._queue.put_nowait(_Rename("sensor.old", "sensor.new"))
+        await _flush(coordinator, _snapshot("sensor.new", "1", later))
+
+        assert await _stored_states(database) == [("sensor.new", "1")]
+        pk = await backend.find_entity("sensor.new")
+        assert pk is not None
+        latest = await backend.get_latest_observation(pk, "state")
+        assert latest is not None
+        assert (latest.first_seen, latest.last_seen) == (_T0, later)
 
     async def test_find_entity_reads_without_creating(self, database: Database) -> None:
         backend = await database.open()

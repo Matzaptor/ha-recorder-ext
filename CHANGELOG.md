@@ -9,6 +9,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **The history follows a renamed entity.** When an `entity_id` is changed in Home Assistant, what
+  was recorded moves to the new one, as in Home Assistant's own recorder. Renames made before this
+  version was installed are not applied. Histories are never merged: a new `entity_id` that is
+  already recorded is left alone, with a warning.
+
 ### Fixed
 
 - The diagnostics download reports the exclusion filters in effect. It showed the ones entered at

@@ -163,6 +163,22 @@ T3    20.0  → INSERT  (first_seen=T3, last_seen=T3)  ← new interval, not the
 
 The third `20.0` opens a new interval because it follows a different value. This preserves the full history of value transitions without duplicating unchanged periods.
 
+## Renamed entities
+
+When you change the `entity_id` of an entity in Home Assistant, its recorded history moves to the
+new one, as it does in Home Assistant's own recorder. Reading the history, and importing it again,
+then work with the new `entity_id` only.
+
+- Histories are never merged. If the new `entity_id` is already recorded, for example by an entity
+  removed earlier, both are left as they are and a warning is logged.
+- Only changes made while the integration is loaded are followed. A rename waits in memory for
+  the next flush like any observation: it is lost if Home Assistant stops while the database is
+  unreachable.
+- A rename the database refuses is tried again at the following flushes, and what was observed
+  after it waits. After 5 attempts it is given up and an error is logged.
+- The exclusion filters are not updated: an excluded entity that is renamed is recorded under its
+  new `entity_id`.
+
 ## Performance
 
 State change observations are buffered in an in-memory queue and flushed to the database in a **single transaction** per flush cycle. No I/O happens inside HA event callbacks.

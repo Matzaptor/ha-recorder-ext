@@ -48,6 +48,10 @@ CONF_FAILED_FLUSH_THRESHOLD = "failed_flush_threshold"
 DEFAULT_FAILED_FLUSH_THRESHOLD = 3
 ISSUE_RECORDING_FAILING = "recording_failing"
 
+# A rename that fails is tried again, holding back what was queued after it,
+# for at most this many flushes
+RENAME_MAX_ATTEMPTS = 5
+
 # Services
 SERVICE_IMPORT_FROM_RECORDER = "import_from_recorder"
 SERVICE_IMPORT_FROM_EXTERNAL_DB = "import_from_external_db"
