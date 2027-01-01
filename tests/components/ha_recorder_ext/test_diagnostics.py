@@ -71,6 +71,32 @@ async def test_diagnostics_returns_config(hass: HomeAssistant) -> None:
     assert diag["config"][CONF_EXCLUDE_ATTRIBUTES] == ["icon"]
 
 
+async def test_diagnostics_returns_filters_saved_by_options(
+    hass: HomeAssistant,
+) -> None:
+    """Filters saved by the options flow replace the ones entered at setup."""
+    entry = _make_entry(
+        hass,
+        options={
+            CONF_EXCLUDE_DOMAINS: [],
+            CONF_EXCLUDE_ENTITIES: ["sensor.b", "sensor.a"],
+        },
+    )
+    with patch(
+        "custom_components.ha_recorder_ext.create_backend",
+        return_value=_mock_backend(),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+
+    assert diag["config"][CONF_EXCLUDE_DOMAINS] == []
+    assert diag["config"][CONF_EXCLUDE_ENTITIES] == ["sensor.a", "sensor.b"]
+    # Not saved by the options: the value entered at setup still applies
+    assert diag["config"][CONF_EXCLUDE_ATTRIBUTES] == ["icon"]
+
+
 async def test_diagnostics_returns_default_options(hass: HomeAssistant) -> None:
     entry = _make_entry(hass)
     with patch(

@@ -30,9 +30,11 @@ async def async_get_config_entry_diagnostics(
         "config": {
             CONF_DB_TYPE: entry.data.get(CONF_DB_TYPE),
             CONF_DB_PATH: entry.data.get(CONF_DB_PATH),
-            CONF_EXCLUDE_DOMAINS: entry.data.get(CONF_EXCLUDE_DOMAINS, []),
-            CONF_EXCLUDE_ENTITIES: entry.data.get(CONF_EXCLUDE_ENTITIES, []),
-            CONF_EXCLUDE_ATTRIBUTES: entry.data.get(CONF_EXCLUDE_ATTRIBUTES, []),
+            # The filters in effect: those saved by the options flow replace the
+            # ones entered at setup
+            CONF_EXCLUDE_DOMAINS: sorted(coordinator.exclude_domains),
+            CONF_EXCLUDE_ENTITIES: sorted(coordinator.exclude_entities),
+            CONF_EXCLUDE_ATTRIBUTES: sorted(coordinator.exclude_attributes),
         },
         "options": {
             CONF_FLUSH_INTERVAL: entry.options.get(
