@@ -11,10 +11,16 @@ from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError, Unauthorized, UnknownUser
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.setup import async_setup_component
 import pytest
 import voluptuous as vol
 
+from custom_components.ha_recorder_ext import (
+    RecorderCoordinator,
+    _Rename,
+    _StateSnapshot,
+)
 from custom_components.ha_recorder_ext.const import (
     CONF_DB_PATH,
     CONF_DB_TYPE,
@@ -29,12 +35,16 @@ from custom_components.ha_recorder_ext.const import (
     DEFAULT_FAILED_FLUSH_THRESHOLD,
     DOMAIN,
     ISSUE_RECORDING_FAILING,
+    RENAME_MAX_ATTEMPTS,
     SERVICE_GET_ATTRIBUTE_HISTORY,
     SERVICE_GET_HISTORY,
     SERVICE_IMPORT_FROM_EXTERNAL_DB,
     SERVICE_IMPORT_FROM_RECORDER,
 )
-from custom_components.ha_recorder_ext.storage.base import ObservationRecord
+from custom_components.ha_recorder_ext.storage.base import (
+    ObservationRecord,
+    RenameResult,
+)
 from custom_components.ha_recorder_ext.storage.serialization import serialize
 from custom_components.ha_recorder_ext.storage.sqlite import SQLiteBackend
 from custom_components.ha_recorder_ext.storage.uuid7 import uuid7
@@ -1373,3 +1383,207 @@ class TestHistoryServices:
             await _history(
                 hass, entity_id="sensor.unknown", context=Context(user_id="u")
             )
+
+
+class TestEntityRename:
+    """The history follows a changed entity_id, as in Home Assistant's recorder."""
+
+    async def test_history_follows_a_rename_made_in_the_registry(
+        self, hass: HomeAssistant, tmp_path
+    ) -> None:
+        database = tmp_path / "rename.db"
+        # Set up first, so that the entity hears of the rename before we do
+        assert await async_setup_component(
+            hass, "input_boolean", {"input_boolean": {"old": {}}}
+        )
+        entry = _make_entry(hass, **{CONF_DB_PATH: str(database)})
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        er.async_get(hass).async_update_entity(
+            "input_boolean.old", new_entity_id="input_boolean.new"
+        )
+        await hass.async_block_till_done()
+        await hass.services.async_call(
+            "input_boolean",
+            "turn_on",
+            {"entity_id": "input_boolean.new"},
+            blocking=True,
+        )
+        await hass.async_block_till_done()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+        with sqlite3.connect(database) as conn:
+            rows = conn.execute(
+                "SELECT e.entity_id, o.value_str FROM observations o "
+                "JOIN entities e ON e.id = o.entity_pk "
+                "WHERE o.field = 'state' AND e.domain = 'input_boolean' "
+                "ORDER BY o.first_seen"
+            ).fetchall()
+            entities = conn.execute(
+                "SELECT entity_id FROM entities WHERE domain = 'input_boolean'"
+            ).fetchall()
+        assert entities == [("input_boolean.new",)]
+        assert rows == [("input_boolean.new", "off"), ("input_boolean.new", "on")]
+
+    async def _setup(
+        self, hass: HomeAssistant, backend: MagicMock, **options: int
+    ) -> RecorderCoordinator:
+        coordinator = RecorderCoordinator(hass, backend, {}, options)
+        await coordinator.start()
+        return coordinator
+
+    def _queue_rename_and_change(self, coordinator: RecorderCoordinator) -> None:
+        coordinator._queue.put_nowait(_Rename("sensor.old", "sensor.new"))
+        coordinator._queue.put_nowait(
+            _StateSnapshot("sensor.new", "1", {}, datetime.now(UTC))
+        )
+
+    async def test_failed_rename_holds_back_what_follows(
+        self, hass: HomeAssistant
+    ) -> None:
+        backend = _mock_backend()
+        backend.rename_entity.side_effect = [OSError("db"), RenameResult.RENAMED]
+        coordinator = await self._setup(hass, backend)
+        self._queue_rename_and_change(coordinator)
+
+        await coordinator._flush()
+
+        backend.get_or_create_entity.assert_not_called()
+        assert coordinator.queue_size == 2
+        assert coordinator.consecutive_failed_flushes == 1
+
+        await coordinator._flush()
+
+        assert backend.rename_entity.await_count == 2
+        backend.get_or_create_entity.assert_awaited_once()
+        assert coordinator.queue_size == 0
+        assert coordinator.consecutive_failed_flushes == 0
+        await coordinator.stop()
+
+    async def test_rename_is_given_up_after_repeated_failures(
+        self, hass: HomeAssistant
+    ) -> None:
+        backend = _mock_backend()
+        backend.rename_entity.side_effect = OSError("db")
+        coordinator = await self._setup(hass, backend)
+        self._queue_rename_and_change(coordinator)
+
+        for _ in range(RENAME_MAX_ATTEMPTS):
+            await coordinator._flush()
+
+        assert backend.rename_entity.await_count == RENAME_MAX_ATTEMPTS
+        backend.get_or_create_entity.assert_awaited_once()
+        assert coordinator.queue_size == 0
+        assert coordinator.failed_snapshots_total == 1
+        await coordinator.stop()
+
+    async def test_commit_failure_keeps_the_rename(self, hass: HomeAssistant) -> None:
+        backend = _mock_backend()
+        backend.commit.side_effect = [OSError("disk full"), None]
+        coordinator = await self._setup(hass, backend)
+        self._queue_rename_and_change(coordinator)
+
+        await coordinator._flush()
+
+        assert coordinator.queue_size == 1
+        assert coordinator.failed_snapshots_total == 1
+
+        await coordinator._flush()
+
+        assert backend.rename_entity.await_count == 2
+        await coordinator.stop()
+
+    async def test_requeued_items_stay_ahead_of_newer_ones(
+        self, hass: HomeAssistant
+    ) -> None:
+        backend = _mock_backend()
+        coordinator = await self._setup(hass, backend)
+        coordinator._queue.put_nowait(_Rename("sensor.old", "sensor.new"))
+
+        async def _fail() -> None:
+            # A change reported while the database was not answering
+            coordinator._queue.put_nowait(
+                _StateSnapshot("sensor.new", "1", {}, datetime.now(UTC))
+            )
+            raise TimeoutError
+
+        backend.begin.side_effect = _fail
+        await coordinator._flush()
+
+        assert isinstance(coordinator._queue.get_nowait(), _Rename)
+        await coordinator.stop()
+
+    async def test_rename_goes_ahead_of_states_already_under_the_new_id(
+        self, hass: HomeAssistant
+    ) -> None:
+        coordinator = await self._setup(hass, _mock_backend())
+        # Left by an earlier entity that had the same entity_id
+        before = _StateSnapshot(
+            "sensor.new", "1", {}, datetime.now(UTC) - timedelta(minutes=1)
+        )
+        after = _StateSnapshot(
+            "sensor.new", "2", {}, datetime.now(UTC) + timedelta(minutes=1)
+        )
+        coordinator._queue.put_nowait(before)
+        coordinator._queue.put_nowait(after)
+
+        hass.bus.async_fire(
+            er.EVENT_ENTITY_REGISTRY_UPDATED,
+            {
+                "action": "update",
+                "old_entity_id": "sensor.old",
+                "entity_id": "sensor.new",
+                "changes": {},
+            },
+        )
+        await hass.async_block_till_done()
+
+        queued = [coordinator._queue.get_nowait() for _ in range(3)]
+        assert queued == [before, _Rename("sensor.old", "sensor.new"), after]
+        await coordinator.stop()
+
+    async def test_rename_of_an_own_entity_keeps_it_unrecorded(
+        self, hass: HomeAssistant
+    ) -> None:
+        coordinator = await self._setup(hass, _mock_backend())
+        coordinator.register_own_entity("binary_sensor.own")
+
+        hass.bus.async_fire(
+            er.EVENT_ENTITY_REGISTRY_UPDATED,
+            {
+                "action": "update",
+                "old_entity_id": "binary_sensor.own",
+                "entity_id": "binary_sensor.renamed",
+                "changes": {},
+            },
+        )
+        hass.states.async_set("binary_sensor.renamed", "on")
+        await hass.async_block_till_done()
+
+        assert coordinator.queue_size == 0
+        await coordinator.stop()
+
+    async def test_rename_is_reported_when_the_queue_is_full(
+        self, hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        coordinator = await self._setup(
+            hass, _mock_backend(), **{CONF_QUEUE_MAX_SIZE: 1}
+        )
+        coordinator._queue.put_nowait(
+            _StateSnapshot("sensor.t", "1", {}, datetime.now(UTC))
+        )
+
+        hass.bus.async_fire(
+            er.EVENT_ENTITY_REGISTRY_UPDATED,
+            {
+                "action": "update",
+                "old_entity_id": "sensor.old",
+                "entity_id": "sensor.new",
+                "changes": {},
+            },
+        )
+        await hass.async_block_till_done()
+
+        assert "will not follow its rename" in caplog.text
+        await coordinator.stop()

@@ -10,7 +10,7 @@ import uuid
 
 import asyncpg
 
-from .base import ObservationRecord, StorageBackend
+from .base import ObservationRecord, RenameResult, StorageBackend
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -79,6 +79,8 @@ _SQL_INSERT_ENTITY = (
     "INSERT INTO entities (id, entity_id, domain, first_seen, last_seen) "
     "VALUES ($1, $2, $3, $4, $5) ON CONFLICT (entity_id) DO NOTHING"
 )
+
+_SQL_RENAME_ENTITY = "UPDATE entities SET entity_id = $1 WHERE id = $2"
 
 _SQL_SELECT_LATEST_OBS = """
 SELECT id, entity_pk, field, value_type,
@@ -445,6 +447,15 @@ class PostgreSQLBackend(StorageBackend):
 
     async def update_last_seen(self, obs_id: uuid.UUID, ts: datetime) -> None:
         await self._execute(_SQL_UPDATE_OBS_LAST_SEEN, _fmt(ts), _to_blob(obs_id))
+
+    async def rename_entity(self, entity_id: str, new_entity_id: str) -> RenameResult:
+        pk = await self.find_entity(entity_id)
+        if pk is None:
+            return RenameResult.NOT_RECORDED
+        if await self.find_entity(new_entity_id) is not None:
+            return RenameResult.TARGET_EXISTS
+        await self._execute(_SQL_RENAME_ENTITY, new_entity_id, _to_blob(pk))
+        return RenameResult.RENAMED
 
     async def find_entity(self, entity_id: str) -> uuid.UUID | None:
         row = await self._fetchrow(_SQL_SELECT_ENTITY, entity_id)

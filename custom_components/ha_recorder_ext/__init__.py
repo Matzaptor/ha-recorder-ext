@@ -18,7 +18,11 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
-from homeassistant.helpers import config_validation as cv, issue_registry as ir
+from homeassistant.helpers import (
+    config_validation as cv,
+    entity_registry as er,
+    issue_registry as ir,
+)
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 import voluptuous as vol
@@ -45,11 +49,12 @@ from .const import (
     DEFAULT_QUEUE_MAX_SIZE,
     DOMAIN,
     ISSUE_RECORDING_FAILING,
+    RENAME_MAX_ATTEMPTS,
     SERVICE_IMPORT_FROM_EXTERNAL_DB,
     SERVICE_IMPORT_FROM_RECORDER,
 )
 from .history_service import async_register_history_services
-from .storage.base import ObservationRecord, StorageBackend
+from .storage.base import ObservationRecord, RenameResult, StorageBackend
 from .storage.factory import create_backend
 from .storage.serialization import serialize, values_equal
 from .storage.uuid7 import uuid7
@@ -106,6 +111,15 @@ class _StateSnapshot:
     state: str
     attributes: dict[str, Any]
     ts: datetime
+
+
+@dataclass
+class _Rename:
+    """A changed entity_id, queued in order with the snapshots around it."""
+
+    entity_id: str
+    new_entity_id: str
+    attempts: int = 0
 
 
 def _parse_service_date(raw: str) -> datetime:
@@ -330,13 +344,16 @@ class RecorderCoordinator:
             CONF_FAILED_FLUSH_THRESHOLD, DEFAULT_FAILED_FLUSH_THRESHOLD
         )
 
-        self._queue: asyncio.Queue[_StateSnapshot] = asyncio.Queue(maxsize=queue_max)
+        self._queue: asyncio.Queue[_StateSnapshot | _Rename] = asyncio.Queue(
+            maxsize=queue_max
+        )
         self._flush_task: asyncio.Task[None] | None = None
         # Held for a whole flush, so that stop() never interrupts one
         self._flush_lock = asyncio.Lock()
         self._import_task: asyncio.Task[None] | None = None
         self._unsub_states: Callable[[], None] | None = None
         self._unsub_stop: Callable[[], None] | None = None
+        self._unsub_registry: Callable[[], None] | None = None
         self._last_flush: datetime | None = None
         self._last_successful_write: datetime | None = None
         self._consecutive_failed_flushes: int = 0
@@ -519,6 +536,9 @@ class RecorderCoordinator:
         self._unsub_states = self._hass.bus.async_listen(
             EVENT_STATE_CHANGED, self._on_state_changed
         )
+        self._unsub_registry = self._hass.bus.async_listen(
+            er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_entity_registry_updated
+        )
         self._unsub_stop = self._hass.bus.async_listen_once(
             EVENT_HOMEASSISTANT_STOP, self._on_ha_stop
         )
@@ -533,6 +553,9 @@ class RecorderCoordinator:
         if self._unsub_states is not None:
             self._unsub_states()
             self._unsub_states = None
+        if self._unsub_registry is not None:
+            self._unsub_registry()
+            self._unsub_registry = None
         if self._unsub_stop is not None:
             self._unsub_stop()
             self._unsub_stop = None
@@ -579,6 +602,53 @@ class RecorderCoordinator:
             )
 
     @callback
+    def _on_entity_registry_updated(
+        self, event: Event[er.EventEntityRegistryUpdatedData]
+    ) -> None:
+        """Queue a changed entity_id, so that the history follows it."""
+        data = event.data
+        if data["action"] != "update" or "old_entity_id" not in data:
+            return
+        entity_id = data["old_entity_id"]
+        new_entity_id = data["entity_id"]
+        if entity_id in self._own_entity_ids:
+            self._own_entity_ids.add(new_entity_id)
+            return
+        self._queue_rename(_Rename(entity_id, new_entity_id), event.time_fired)
+
+    @callback
+    def _queue_rename(self, rename: _Rename, renamed_at: datetime) -> None:
+        """Queue a rename ahead of what was reported under the new entity_id.
+
+        Some versions of Home Assistant report the state under the new
+        entity_id before they tell this listener about the rename.
+        """
+        if self._queue.full():
+            _LOGGER.warning(
+                "Observation queue full, the history of %s will not follow "
+                "its rename to %s",
+                rename.entity_id,
+                rename.new_entity_id,
+            )
+            return
+        queued: list[_StateSnapshot | _Rename] = []
+        while not self._queue.empty():
+            queued.append(self._queue.get_nowait())
+        position = next(
+            (
+                index
+                for index, item in enumerate(queued)
+                if isinstance(item, _StateSnapshot)
+                and item.entity_id == rename.new_entity_id
+                and item.ts >= renamed_at
+            ),
+            len(queued),
+        )
+        queued.insert(position, rename)
+        for item in queued:
+            self._queue.put_nowait(item)
+
+    @callback
     def _on_ha_stop(self, event: Event) -> None:
         # The one-time listener has already removed itself; clear our reference
         # so stop() does not try to cancel it again.
@@ -613,36 +683,65 @@ class RecorderCoordinator:
         if self._queue.empty():
             return
 
-        snapshots: list[_StateSnapshot] = []
+        items: list[_StateSnapshot | _Rename] = []
         while not self._queue.empty():
             try:
-                snapshots.append(self._queue.get_nowait())
+                items.append(self._queue.get_nowait())
             except asyncio.QueueEmpty:
                 break
-        if not snapshots:
+        if not items:
             return
 
         try:
             await self._backend.begin()
         except Exception as err:
             _LOGGER.exception(
-                "Flush begin() failed; re-queueing %d snapshot(s) for the next cycle",
-                len(snapshots),
+                "Flush begin() failed; re-queueing %d item(s) for the next cycle",
+                len(items),
             )
-            self._requeue(snapshots)
+            self._requeue(items)
             self._record_flush_failure(err)
             return
 
         failed = 0
         last_error: Exception | None = None
-        for snap in snapshots:
+        # What this flush handles, and what it leaves for the next one
+        handled = items
+        retry: list[_StateSnapshot | _Rename] = []
+        for index, item in enumerate(items):
             try:
                 async with self._backend.savepoint():
-                    await self._process_snapshot(snap)
+                    if isinstance(item, _Rename):
+                        await self._apply_rename(item)
+                    else:
+                        await self._process_snapshot(item)
             except Exception as err:
-                failed += 1
                 last_error = err
-                _LOGGER.exception("Failed to process snapshot for %s", snap.entity_id)
+                if not isinstance(item, _Rename):
+                    failed += 1
+                    _LOGGER.exception(
+                        "Failed to process snapshot for %s", item.entity_id
+                    )
+                    continue
+                item.attempts += 1
+                if item.attempts < RENAME_MAX_ATTEMPTS:
+                    # Writing what follows would record the new entity_id
+                    # before the old history had moved to it
+                    _LOGGER.warning(
+                        "Could not rename %s to %s, retrying at the next flush",
+                        item.entity_id,
+                        item.new_entity_id,
+                        exc_info=True,
+                    )
+                    handled, retry = items[:index], items[index:]
+                    break
+                failed += 1
+                _LOGGER.exception(
+                    "Giving up renaming %s to %s: its history stays under the "
+                    "old entity_id",
+                    item.entity_id,
+                    item.new_entity_id,
+                )
 
         committed = False
         try:
@@ -659,19 +758,27 @@ class RecorderCoordinator:
 
         if failed:
             _LOGGER.warning(
-                "Flush completed with %d failed snapshot(s) out of %d",
+                "Flush completed with %d failed item(s) out of %d",
                 failed,
-                len(snapshots),
+                len(handled),
             )
 
-        # A rolled-back batch is lost in full, not just its failed snapshots.
-        self._failed_snapshots_total += failed if committed else len(snapshots)
+        # A rolled-back batch is lost in full, not just its failed snapshots,
+        # except for the renames: losing one would split a history for good.
+        if committed:
+            self._failed_snapshots_total += failed
+        else:
+            renames = [item for item in handled if isinstance(item, _Rename)]
+            self._failed_snapshots_total += len(handled) - len(renames)
+            retry = [*renames, *retry]
+        if retry:
+            self._requeue(retry)
 
         # A flush counts as failed only when nothing was stored. A few bad
         # snapshots (e.g. one entity whose value the database rejects) must
         # not keep the problem sensor on forever; they show up in
         # failed_snapshots_total instead.
-        if not committed or failed == len(snapshots):
+        if not committed or failed == len(handled):
             self._record_flush_failure(last_error)
         else:
             self._record_flush_success()
@@ -715,20 +822,43 @@ class RecorderCoordinator:
             ir.async_delete_issue(self._hass, DOMAIN, ISSUE_RECORDING_FAILING)
             self._issue_error_type = None
 
-    def _requeue(self, snapshots: list[_StateSnapshot]) -> None:
-        """Put snapshots back on the queue after a failed flush, dropping any that don't fit."""
+    def _requeue(self, items: list[_StateSnapshot | _Rename]) -> None:
+        """Put items back ahead of what was queued since they were taken.
+
+        The order matters to a rename. What does not fit, the newest first, is
+        dropped.
+        """
+        newer: list[_StateSnapshot | _Rename] = []
+        while not self._queue.empty():
+            newer.append(self._queue.get_nowait())
         dropped = 0
-        for snap in snapshots:
+        for item in (*items, *newer):
             try:
-                self._queue.put_nowait(snap)
+                self._queue.put_nowait(item)
             except asyncio.QueueFull:
                 dropped += 1
         if dropped:
             self._dropped_snapshots_total += dropped
             _LOGGER.warning(
                 "Observation queue full while re-queueing after a failed flush, "
-                "dropped %d snapshot(s)",
+                "dropped %d item(s)",
                 dropped,
+            )
+
+    async def _apply_rename(self, rename: _Rename) -> None:
+        result = await self._backend.rename_entity(
+            rename.entity_id, rename.new_entity_id
+        )
+        if result is RenameResult.RENAMED:
+            _LOGGER.info(
+                "History of %s moved to %s", rename.entity_id, rename.new_entity_id
+            )
+        elif result is RenameResult.TARGET_EXISTS:
+            _LOGGER.warning(
+                "Cannot move the history of %s to %s because the new entity_id "
+                "is already recorded",
+                rename.entity_id,
+                rename.new_entity_id,
             )
 
     async def _process_snapshot(self, snap: _StateSnapshot) -> None:

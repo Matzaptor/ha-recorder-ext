@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 import uuid
 
-from .base import ObservationRecord, StorageBackend
+from .base import ObservationRecord, RenameResult, StorageBackend
 
 if TYPE_CHECKING:
     import duckdb
@@ -72,6 +72,8 @@ _SQL_INSERT_ENTITY = (
     "INSERT INTO entities (id, entity_id, domain, first_seen, last_seen) "
     "VALUES (?, ?, ?, ?, ?)"
 )
+
+_SQL_RENAME_ENTITY = "UPDATE entities SET entity_id = ? WHERE id = ?"
 
 _SQL_SELECT_LATEST_OBS = """
 SELECT id, entity_pk, field, value_type,
@@ -371,6 +373,23 @@ class DuckDBBackend(StorageBackend):
 
         await self._run_sync(_update)
         await self._maybe_commit()
+
+    async def rename_entity(self, entity_id: str, new_entity_id: str) -> RenameResult:
+        pk = await self.find_entity(entity_id)
+        if pk is None:
+            return RenameResult.NOT_RECORDED
+        if await self.find_entity(new_entity_id) is not None:
+            return RenameResult.TARGET_EXISTS
+        conn = self._conn
+        assert conn is not None
+
+        def _update() -> None:
+            # DuckDB may refuse to change an indexed column of a row that
+            # others reference: verify before re-enabling this backend.
+            conn.execute(_SQL_RENAME_ENTITY, [new_entity_id, _to_blob(pk)])
+
+        await self._run_sync(_update)
+        return RenameResult.RENAMED
 
     async def find_entity(self, entity_id: str) -> uuid.UUID | None:
         conn = self._conn
