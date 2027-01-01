@@ -218,9 +218,9 @@ The integration exposes diagnostics data under **Settings → Devices & Services
 |---|---|---|
 | `config` | `db_type` | Database backend in use |
 | `config` | `db_path` | Resolved path to the database file |
-| `config` | `exclude_domains` | Domains excluded from logging |
-| `config` | `exclude_entities` | Entities excluded from logging |
-| `config` | `exclude_attributes` | Attributes excluded from logging |
+| `config` | `exclude_domains` | Domains excluded from logging, as in effect |
+| `config` | `exclude_entities` | Entities excluded from logging, as in effect |
+| `config` | `exclude_attributes` | Attributes excluded from logging, as in effect |
 | `options` | `flush_interval` | Flush interval in seconds |
 | `options` | `queue_max_size` | Maximum queue depth |
 | `options` | `failed_flush_threshold` | Failed flushes before the problem sensor turns on |

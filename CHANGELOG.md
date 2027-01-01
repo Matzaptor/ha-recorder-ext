@@ -9,6 +9,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The diagnostics download reports the exclusion filters in effect. It showed the ones entered at
+  setup even after they had been changed in the options; recording itself was not affected.
+
 ---
 
 ## [2.7.0] — 2026-12-26
