@@ -687,6 +687,61 @@ async def test_reconfigure_embedded_updates_and_reloads(hass: HomeAssistant) -> 
 
 
 @_reconfigure_available
+async def test_reconfigure_shows_the_filters_in_effect(hass: HomeAssistant) -> None:
+    entry = _entry_with_options(hass, options={CONF_EXCLUDE_DOMAINS: ["sun"]})
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": _SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+    )
+
+    defaults = {str(key): key.default() for key in result["data_schema"].schema}
+    assert defaults[CONF_EXCLUDE_DOMAINS] == ["sun"]
+
+
+@_reconfigure_available
+@pytest.mark.parametrize("domains", [["light"], []])
+async def test_reconfigure_filters_replace_those_saved_by_options(
+    hass: HomeAssistant, domains: list[str]
+) -> None:
+    entry = _entry_with_options(
+        hass,
+        options={CONF_EXCLUDE_DOMAINS: ["sun"], CONF_FLUSH_INTERVAL: 60},
+    )
+
+    with patch("custom_components.ha_recorder_ext.create_backend") as mock_factory:
+        backend = AsyncMock()
+        backend.get_latest_observation.return_value = None
+        backend.get_or_create_entity.return_value = uuid.uuid4()
+        mock_factory.return_value = backend
+
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": _SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+        )
+        with patch(
+            "custom_components.ha_recorder_ext.config_flow._test_backend",
+            new=AsyncMock(return_value=None),
+        ):
+            result = await hass.config_entries.flow.async_configure(
+                result["flow_id"],
+                user_input={
+                    CONF_DB_PATH: DEFAULT_DB_PATH,
+                    CONF_EXCLUDE_DOMAINS: domains,
+                },
+            )
+        await hass.async_block_till_done()
+
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.runtime_data.exclude_domains == frozenset(domains)
+    # The options that are not filters are kept
+    assert entry.options == {CONF_FLUSH_INTERVAL: 60}
+
+
+@_reconfigure_available
 async def test_reconfigure_server_entry_prefills_host(hass: HomeAssistant) -> None:
     entry = MockConfigEntry(
         domain=DOMAIN,

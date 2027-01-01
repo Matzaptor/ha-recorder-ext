@@ -9,6 +9,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Reconfigure** now changes the exclusion filters even after they have been saved in the options.
+  It showed the ones entered at setup, and what it saved was overridden by the options.
+
 ---
 
 ## [2.8.0] — 2027-01-01
