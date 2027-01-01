@@ -73,6 +73,15 @@ async def _test_backend(hass: HomeAssistant, data: dict[str, Any]) -> str | None
     return None
 
 
+# Set at setup and by Reconfigure in the entry data; the options flow can
+# override each of them
+_FILTER_KEYS = (
+    CONF_EXCLUDE_DOMAINS,
+    CONF_EXCLUDE_ENTITIES,
+    CONF_EXCLUDE_ATTRIBUTES,
+)
+
+
 def _default_path(db_type: str) -> str:
     return DEFAULT_DUCKDB_PATH if db_type == DB_TYPE_DUCKDB else DEFAULT_DB_PATH
 
@@ -281,9 +290,19 @@ class HaRecorderExtConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if error:
                 errors["base"] = error
             else:
-                return self.async_update_reload_and_abort(entry, data_updates=data)
+                # The submitted filters are the ones to apply: one saved by
+                # the options flow would keep overriding them
+                options = {
+                    key: value
+                    for key, value in entry.options.items()
+                    if key not in _FILTER_KEYS
+                }
+                return self.async_update_reload_and_abort(
+                    entry, data_updates=data, options=options
+                )
 
-        current = entry.data
+        # What is in effect, as in the options flow
+        current = {**entry.data, **entry.options}
         if self._db_type in DB_TYPE_EMBEDDED:
             schema = _embedded_schema(
                 db_path=current.get(CONF_DB_PATH, _default_path(self._db_type)),
@@ -331,11 +350,7 @@ class HaRecorderExtOptionsFlow(config_entries.OptionsFlowWithReload):
             # to it — silently disabling a filter the user never asked to
             # clear. Omitting the key when the submitted value is empty is
             # what actually keeps that promise.
-            for key in (
-                CONF_EXCLUDE_DOMAINS,
-                CONF_EXCLUDE_ENTITIES,
-                CONF_EXCLUDE_ATTRIBUTES,
-            ):
+            for key in _FILTER_KEYS:
                 value = user_input.get(key)
                 if value:
                     new_options[key] = value

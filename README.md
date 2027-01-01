@@ -88,7 +88,7 @@ From Home Assistant 2026.11, HACS is built in and called **Marketplace**.
 | Exclude entities | Override the setup-time entity filter | _(from setup)_ | |
 | Exclude attributes | Override the setup-time attribute filter | _(from setup)_ | |
 
-Options can be changed at any time via **Settings → Devices & Services → HA External Recorder → Configure**. Changing options reloads the integration automatically. Filter values set here override the values entered at setup time.
+Options can be changed at any time via **Settings → Devices & Services → HA External Recorder → Configure**. Changing options reloads the integration automatically. Filter values set here override the values entered at setup time. **Reconfigure** shows the filters in effect, and saving it replaces those set here.
 
 ## Database schema
 
