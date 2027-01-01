@@ -9,6 +9,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+---
+
+## [2.8.0] — 2027-01-01
+
 ### Added
 
 - **The history follows a renamed entity.** When an `entity_id` is changed in Home Assistant, what
@@ -857,7 +861,8 @@ A second import service, `import_from_external_db`, brings in history from an ex
 - GitHub Actions CI matrix: Python 3.12, 3.13, 3.14
 - 59 automated tests covering config flow, serialization, storage, deduplication, migrations, lifecycle, filters, and graceful shutdown
 
-[Unreleased]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.7.0...HEAD
+[Unreleased]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.8.0...HEAD
+[2.8.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.4...v2.6.0
 [2.5.4]: https://github.com/Matzaptor/ha-recorder-ext/compare/v2.5.3...v2.5.4
